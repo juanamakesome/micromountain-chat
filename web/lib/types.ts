@@ -1,0 +1,149 @@
+export interface User {
+  id: string;
+  username: string;
+  display_name: string;
+  is_admin: boolean;
+  disabled?: boolean;
+  created_at: string;
+}
+
+export interface AdminUser extends User {
+  conversations_count: number;
+  messages_total: number;
+  messages_24h: number;
+  active_sessions: number;
+  active_streams: number;
+  last_active_at: string | null;
+}
+
+export interface AuthStatus {
+  auth_mode: "local" | "none";
+  needs_setup: boolean;
+  searxng_enabled: boolean;
+  app_name: string;
+  user: User | null;
+}
+
+export interface ProviderLiveStatus {
+  online: boolean;
+  models: string[];
+  active_model: string | null;
+  context_length: number | null;
+  vision: boolean;
+  latency_ms: number | null;
+  error: string | null;
+}
+
+export interface Provider {
+  id: string;
+  name: string;
+  base_url: string | null;
+  fallback_urls: string[];
+  api_key_env: string | null;
+  has_api_key: boolean;
+  default_model: string | null;
+  system_prompt: string;
+  admin_only: boolean;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+  status?: ProviderLiveStatus | null;
+}
+
+export interface ProviderTestResult {
+  ok: boolean;
+  active_url: string | null;
+  latency_ms: number;
+  models: string[];
+  active_model: string | null;
+  context_length: number | null;
+  vision: boolean;
+  error: string | null;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  description: string;
+  system_prompt: string;
+  default_provider_id: string | null;
+  default_model: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Memory {
+  id: string;
+  project_id: string | null;
+  content: string;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Attachment {
+  id: string;
+  filename: string;
+  content_type: string;
+  size_bytes: number;
+  is_image: boolean;
+  has_text?: boolean;
+  created_at?: string;
+}
+
+export interface SearchSource {
+  title: string;
+  url: string;
+  snippet: string;
+}
+
+export interface MessageStats {
+  ttft_ms?: number | null;
+  duration_ms?: number | null;
+  thinking_ms?: number | null;
+  tokens?: number | null;
+  tok_per_sec?: number | null;
+}
+
+export interface Message {
+  id: string;
+  role: "user" | "assistant" | "system";
+  content: string;
+  thinking?: string | null;
+  sources?: SearchSource[];
+  attachments?: Attachment[];
+  stats?: MessageStats | null;
+  model?: string | null;
+  created_at: string;
+}
+
+export interface SlashPrompt {
+  id: string;
+  slug: string;
+  title: string;
+  content: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ImportResult {
+  project_id: string;
+  imported_conversations: number;
+  imported_messages: number;
+  skipped_duplicates: number;
+  memories_added: number;
+}
+
+export interface Conversation {
+  id: string;
+  project_id: string | null;
+  title: string;
+  provider_id: string | null;
+  model: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConversationDetail extends Conversation {
+  messages: Message[];
+}

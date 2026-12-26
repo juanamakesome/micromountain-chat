@@ -1,0 +1,263 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/ibm-plex-mono-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/ibm-plex-mono-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/ibm-plex-mono-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Silkscreen";
+  src: url("/fonts/silkscreen-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Silkscreen";
+  src: url("/fonts/silkscreen-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@theme {
+  --color-room: #06080a;
+  --color-lcd: #080c10;
+  --color-cab: #12171c;
+  --color-cab-hi: #1b2229;
+  --color-cab-edge: #27313b;
+  --color-ink: #e6edf5;
+  --color-muted: #7a8896;
+  --color-alpine: #6ce82b;
+  --color-alpine-dim: #4bb818;
+  --color-cyan: #22d3ee;
+  --color-gold: #facc15;
+  --color-danger: #ef4444;
+
+  --font-display: "Silkscreen", ui-monospace, monospace;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background:
+    radial-gradient(ellipse 65% 55% at 20% 0%, rgba(108, 232, 43, 0.055), transparent 60%),
+    radial-gradient(ellipse 55% 55% at 88% 100%, rgba(34, 211, 238, 0.045), transparent 60%),
+    var(--color-room);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: rgba(108, 232, 43, 0.24);
+  color: #ffffff;
+}
+
+/* Custom subtle gunmetal scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: var(--color-room);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-cab-edge);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3a4856;
+}
+
+/* Alpine Console signature surfaces */
+.mm-marquee {
+  background:
+    radial-gradient(ellipse at 18% 25%, rgba(108, 232, 43, 0.16), transparent 68%),
+    linear-gradient(180deg, #101b14 0%, #09100c 100%);
+  border: 1px solid #223528;
+  box-shadow:
+    inset 0 0 18px rgba(85, 212, 0, 0.12),
+    inset 0 1px 0 rgba(108, 232, 43, 0.12);
+}
+
+.mm-panel {
+  background: linear-gradient(165deg, #161d24 0%, #10151a 100%);
+  border: 1px solid var(--color-cab-edge);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.mm-lcd {
+  background: var(--color-lcd);
+  border: 1px solid #1c242c;
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.65);
+}
+
+.mm-led {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--color-alpine);
+  box-shadow: 0 0 8px rgba(108, 232, 43, 0.75);
+}
+
+/* Crisp readable markdown prose inside assistant bubbles */
+.prose-chat {
+  line-height: 1.7;
+  word-break: break-word;
+  color: var(--color-ink);
+}
+.prose-chat p + p,
+.prose-chat p + ul,
+.prose-chat p + ol,
+.prose-chat ul + p,
+.prose-chat ol + p,
+.prose-chat pre + p,
+.prose-chat p + pre {
+  margin-top: 0.8rem;
+}
+.prose-chat h1,
+.prose-chat h2,
+.prose-chat h3 {
+  font-weight: 600;
+  color: #f4f8fc;
+  margin-top: 1.15rem;
+  margin-bottom: 0.45rem;
+  letter-spacing: -0.01em;
+}
+.prose-chat h1 { font-size: 1.25rem; }
+.prose-chat h2 { font-size: 1.1rem; }
+.prose-chat h3 { font-size: 1rem; }
+.prose-chat ul { list-style-type: disc; padding-left: 1.4rem; }
+.prose-chat ol { list-style-type: decimal; padding-left: 1.4rem; }
+.prose-chat li + li { margin-top: 0.25rem; }
+.prose-chat blockquote {
+  border-left: 2px solid var(--color-alpine-dim);
+  padding-left: 0.9rem;
+  color: #a9b6c4;
+  margin: 0.8rem 0;
+}
+.prose-chat a {
+  color: var(--color-cyan);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.prose-chat a:hover {
+  color: #67e8f9;
+}
+.prose-chat table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.85rem 0;
+  font-size: 0.875rem;
+}
+.prose-chat th,
+.prose-chat td {
+  border: 1px solid var(--color-cab-edge);
+  padding: 0.5rem 0.7rem;
+  text-align: left;
+}
+.prose-chat th {
+  background-color: var(--color-cab);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #b7c4d1;
+}
+.prose-chat hr {
+  border-color: var(--color-cab-edge);
+  margin: 1rem 0;
+}
+
+/* Glowing Alpine green streaming cursor riding the live text */
+@keyframes mm-cursor-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0.25; }
+}
+.mm-streaming .prose-chat > :last-child::after {
+  content: "";
+  display: inline-block;
+  width: 0.5rem;
+  height: 1em;
+  margin-left: 0.2rem;
+  vertical-align: -0.15em;
+  border-radius: 1px;
+  background: var(--color-alpine);
+  box-shadow: 0 0 8px rgba(108, 232, 43, 0.75);
+  animation: mm-cursor-blink 0.9s infinite;
+}
+
+/* Alpine Console syntax highlighting tokens (highlight.js) */
+.hljs {
+  color: #e6edf5;
+  background: transparent;
+}
+.hljs-comment,
+.hljs-quote {
+  color: #6b7d8e;
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-subst,
+.hljs-meta .hljs-keyword {
+  color: #22d3ee;
+  font-weight: 500;
+}
+.hljs-string,
+.hljs-doctag,
+.hljs-addition {
+  color: #6ce82b;
+}
+.hljs-number,
+.hljs-literal,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-attr {
+  color: #facc15;
+}
+.hljs-title,
+.hljs-section,
+.hljs-selector-id,
+.hljs-title.function_ {
+  color: #7dd3fc;
+}
+.hljs-type,
+.hljs-class .hljs-title,
+.hljs-title.class_,
+.hljs-built_in {
+  color: #c084fc;
+}
+.hljs-tag,
+.hljs-name,
+.hljs-attribute {
+  color: #38bdf8;
+}
+.hljs-deletion {
+  color: #f87171;
+}

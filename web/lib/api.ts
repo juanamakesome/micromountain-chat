@@ -1,0 +1,341 @@
+import type {
+  AdminUser,
+  Attachment,
+  AuthStatus,
+  Conversation,
+  ConversationDetail,
+  ImportResult,
+  Memory,
+  MessageStats,
+  Project,
+  Provider,
+  ProviderTestResult,
+  SearchSource,
+  SlashPrompt,
+  User,
+} from "./types";
+
+export class ApiError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (!(init.body instanceof FormData) && init.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const resp = await fetch(path, {
+    ...init,
+    headers,
+    credentials: "include",
+  });
+
+  if (!resp.ok) {
+    let message = `Request failed (${resp.status})`;
+    try {
+      const payload = await resp.json();
+      if (typeof payload?.detail === "string") {
+        message = payload.detail;
+      } else if (Array.isArray(payload?.detail) && payload.detail[0]?.msg) {
+        message = payload.detail[0].msg;
+      }
+    } catch {
+      // ignore non-JSON error bodies
+    }
+    throw new ApiError(resp.status, message);
+  }
+
+  if (resp.status === 204) {
+    return undefined as T;
+  }
+  return (await resp.json()) as T;
+}
+
+// --- Auth ---
+export const api = {
+  authStatus: () => request<AuthStatus>("/api/auth/status"),
+  setupAdmin: (data: { username: string; display_name: string; password: string }) =>
+    request<User>("/api/auth/setup", { method: "POST", body: JSON.stringify(data) }),
+  login: (data: { username: string; password: string }) =>
+    request<User>("/api/auth/login", { method: "POST", body: JSON.stringify(data) }),
+  logout: () => request<void>("/api/auth/logout", { method: "POST" }),
+  changePassword: (data: { current_password: string; new_password: string }) =>
+    request<void>("/api/auth/password", { method: "POST", body: JSON.stringify(data) }),
+  listUsers: () => request<AdminUser[]>("/api/auth/users"),
+  createUser: (data: {
+    username: string;
+    display_name: string;
+    password: string;
+    is_admin?: boolean;
+  }) => request<User>("/api/auth/users", { method: "POST", body: JSON.stringify(data) }),
+  updateUser: (
+    id: string,
+    data: { disabled?: boolean; reset_password?: string; display_name?: string }
+  ) => request<User>(`/api/auth/users/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  revokeUserSessions: (id: string) =>
+    request<void>(`/api/auth/users/${id}/revoke-sessions`, { method: "POST" }),
+  deleteUser: (id: string) => request<void>(`/api/auth/users/${id}`, { method: "DELETE" }),
+
+  // --- Providers ---
+  listProviders: (probe = true) =>
+    request<Provider[]>(`/api/providers?probe=${probe ? "true" : "false"}`),
+  createProvider: (data: {
+    name: string;
+    base_url: string;
+    fallback_urls?: string[];
+    api_key?: string;
+    api_key_env?: string;
+    default_model?: string;
+    system_prompt?: string;
+    admin_only?: boolean;
+    enabled?: boolean;
+  }) => request<Provider>("/api/providers", { method: "POST", body: JSON.stringify(data) }),
+  updateProvider: (
+    id: string,
+    data: {
+      name?: string;
+      base_url?: string;
+      fallback_urls?: string[];
+      api_key?: string;
+      clear_api_key?: boolean;
+      api_key_env?: string;
+      default_model?: string;
+      system_prompt?: string;
+      admin_only?: boolean;
+      enabled?: boolean;
+    }
+  ) => request<Provider>(`/api/providers/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteProvider: (id: string) => request<void>(`/api/providers/${id}`, { method: "DELETE" }),
+  testProvider: (id: string) =>
+    request<ProviderTestResult>(`/api/providers/${id}/test`, { method: "POST" }),
+  listProviderModels: (id: string) => request<string[]>(`/api/providers/${id}/models`),
+
+  // --- Projects ---
+  listProjects: () => request<Project[]>("/api/projects"),
+  createProject: (data: {
+    name: string;
+    description?: string;
+    system_prompt?: string;
+    default_provider_id?: string | null;
+    default_model?: string | null;
+  }) => request<Project>("/api/projects", { method: "POST", body: JSON.stringify(data) }),
+  updateProject: (
+    id: string,
+    data: {
+      name?: string;
+      description?: string;
+      system_prompt?: string;
+      default_provider_id?: string | null;
+      clear_default_provider?: boolean;
+      default_model?: string | null;
+    }
+  ) => request<Project>(`/api/projects/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteProject: (id: string) => request<void>(`/api/projects/${id}`, { method: "DELETE" }),
+
+  // --- Memories ---
+  listMemories: (projectId?: string | null) => {
+    const qs = projectId ? `?project_id=${encodeURIComponent(projectId)}` : "";
+    return request<Memory[]>(`/api/memories${qs}`);
+  },
+  createMemory: (data: { content: string; project_id?: string | null; enabled?: boolean }) =>
+    request<Memory>("/api/memories", { method: "POST", body: JSON.stringify(data) }),
+  updateMemory: (
+    id: string,
+    data: { content?: string; project_id?: string | null; clear_project?: boolean; enabled?: boolean }
+  ) => request<Memory>(`/api/memories/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteMemory: (id: string) => request<void>(`/api/memories/${id}`, { method: "DELETE" }),
+
+  // --- Files ---
+  uploadFile: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request<Attachment>("/api/files", { method: "POST", body: fd });
+  },
+  deleteFile: (id: string) => request<void>(`/api/files/${id}`, { method: "DELETE" }),
+
+  // --- Conversations ---
+  listConversations: (opts?: { projectId?: string | null; q?: string }) => {
+    const params = new URLSearchParams();
+    if (opts?.projectId) params.set("project_id", opts.projectId);
+    if (opts?.q?.trim()) params.set("q", opts.q.trim());
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return request<Conversation[]>(`/api/conversations${qs}`);
+  },
+  createConversation: (data: {
+    project_id?: string | null;
+    title?: string;
+    provider_id?: string | null;
+    model?: string | null;
+  }) => request<Conversation>("/api/conversations", { method: "POST", body: JSON.stringify(data) }),
+  getConversation: (id: string) => request<ConversationDetail>(`/api/conversations/${id}`),
+  updateConversation: (
+    id: string,
+    data: {
+      title?: string;
+      project_id?: string | null;
+      clear_project?: boolean;
+      provider_id?: string | null;
+      model?: string | null;
+    }
+  ) =>
+    request<Conversation>(`/api/conversations/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+  deleteConversation: (id: string) =>
+    request<void>(`/api/conversations/${id}`, { method: "DELETE" }),
+  forkConversation: (id: string, upToMessageId: string) =>
+    request<ConversationDetail>(`/api/conversations/${id}/fork`, {
+      method: "POST",
+      body: JSON.stringify({ up_to_message_id: upToMessageId }),
+    }),
+  truncateConversation: (id: string, fromMessageId: string, includeTarget = true) =>
+    request<ConversationDetail>(`/api/conversations/${id}/truncate`, {
+      method: "POST",
+      body: JSON.stringify({ from_message_id: fromMessageId, include_target: includeTarget }),
+    }),
+
+  // --- Slash Prompts ---
+  listPrompts: () => request<SlashPrompt[]>("/api/prompts"),
+  createPrompt: (data: { slug: string; title: string; content: string }) =>
+    request<SlashPrompt>("/api/prompts", { method: "POST", body: JSON.stringify(data) }),
+  deletePrompt: (id: string) => request<void>(`/api/prompts/${id}`, { method: "DELETE" }),
+
+  // --- Imports ---
+  importChatGpt: (file: File, distillMemories = false) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("distill_memories", distillMemories ? "true" : "false");
+    return request<ImportResult>("/api/import/chatgpt", { method: "POST", body: fd });
+  },
+};
+
+export interface StreamChatParams {
+  conversation_id?: string | null;
+  project_id?: string | null;
+  content: string;
+  provider_id?: string | null;
+  model?: string | null;
+  attachment_ids?: string[];
+  web_search?: boolean;
+  temperature?: number | null;
+  thinking?: boolean | null;
+  temporary?: boolean;
+  history?: { role: "user" | "assistant"; content: string }[];
+}
+
+export interface StreamCallbacks {
+  onMeta?: (meta: {
+    conversation_id: string | null;
+    user_message_id: string;
+    provider_id: string;
+    model: string;
+    title: string;
+    temporary?: boolean;
+    context_used_tokens?: number;
+    context_limit_tokens?: number;
+    trimmed_messages?: number;
+  }) => void;
+  onSources?: (sources: SearchSource[]) => void;
+  onThinking?: (text: string) => void;
+  onToken?: (text: string) => void;
+  onDone?: (done: {
+    conversation_id: string | null;
+    message_id: string | null;
+    title: string;
+    model: string;
+    stats?: MessageStats | null;
+  }) => void;
+  onError?: (message: string) => void;
+}
+
+export function parseSseBlock(block: string): { event: string; data: Record<string, unknown> } | null {
+  if (!block.trim()) return null;
+  let event = "message";
+  const dataLines: string[] = [];
+  for (const rawLine of block.split(/\r?\n/)) {
+    if (rawLine.startsWith("event:")) {
+      event = rawLine.slice(6).trim();
+    } else if (rawLine.startsWith("data:")) {
+      dataLines.push(rawLine.slice(5).trim());
+    }
+  }
+  if (dataLines.length === 0) return null;
+  try {
+    return { event, data: JSON.parse(dataLines.join("\n")) };
+  } catch {
+    return null;
+  }
+}
+
+export async function streamChat(
+  params: StreamChatParams,
+  callbacks: StreamCallbacks,
+  signal?: AbortSignal
+): Promise<void> {
+  const resp = await fetch("/api/chat/stream", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify(params),
+    signal,
+  });
+
+  if (!resp.ok) {
+    let message = `Chat request failed (${resp.status})`;
+    try {
+      const payload = await resp.json();
+      if (typeof payload?.detail === "string") message = payload.detail;
+    } catch {
+      // ignore
+    }
+    throw new ApiError(resp.status, message);
+  }
+
+  if (!resp.body) {
+    throw new Error("Empty response stream");
+  }
+
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  const dispatch = (block: string) => {
+    const parsed = parseSseBlock(block);
+    if (!parsed) return;
+    const { event, data } = parsed;
+    if (event === "meta") {
+      callbacks.onMeta?.(data as Parameters<NonNullable<StreamCallbacks["onMeta"]>>[0]);
+    } else if (event === "sources") {
+      callbacks.onSources?.((data.sources as SearchSource[]) || []);
+    } else if (event === "thinking") {
+      callbacks.onThinking?.(String(data.text || ""));
+    } else if (event === "token") {
+      callbacks.onToken?.(String(data.text || ""));
+    } else if (event === "done") {
+      callbacks.onDone?.(data as Parameters<NonNullable<StreamCallbacks["onDone"]>>[0]);
+    } else if (event === "error") {
+      callbacks.onError?.(String(data.message || "Streaming error"));
+    }
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split(/\r?\n\r?\n/);
+    buffer = parts.pop() || "";
+    for (const part of parts) {
+      dispatch(part);
+    }
+  }
+  if (buffer.trim()) {
+    dispatch(buffer);
+  }
+}

@@ -1,0 +1,147 @@
+"use client";
+
+import { Check, Code2, Copy, Eye } from "lucide-react";
+import { isValidElement, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import ReactMarkdown from "react-markdown";
+import rehypeHighlight from "rehype-highlight";
+import remarkGfm from "remark-gfm";
+
+function extractText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(extractText).join("");
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return extractText(node.props.children);
+  }
+  return "";
+}
+
+function CodeBlock({
+  className,
+  children,
+  ...props
+}: ComponentPropsWithoutRef<"code">) {
+  const [copied, setCopied] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
+
+  const match = /language-([\w-]+)/.exec(className || "");
+  const lang = (match?.[1] || "").toLowerCase();
+  const codeText = extractText(children).replace(/\n$/, "");
+  const isBlock = Boolean(match) || codeText.includes("\n");
+
+  if (!isBlock) {
+    return (
+      <code
+        className="rounded border border-cab-edge/80 bg-cab px-1.5 py-0.5 font-mono text-[0.84em] text-alpine"
+        {...props}
+      >
+        {children}
+      </code>
+    );
+  }
+
+  const canPreview = lang === "html" || lang === "svg";
+  const previewDoc =
+    lang === "svg"
+      ? `<!doctype html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#080c10;color:#e6edf5;">${codeText}</body></html>`
+      : codeText;
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(codeText);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  return (
+    <div className="my-3.5 overflow-hidden rounded-lg border border-cab-edge bg-lcd shadow-inner">
+      <div className="flex items-center justify-between border-b border-cab-edge bg-cab px-3 py-1.5 font-mono text-[11px] text-muted">
+        <span className="uppercase tracking-wider">{lang || "code"}</span>
+        <div className="flex items-center gap-1.5">
+          {canPreview && (
+            <button
+              type="button"
+              onClick={() => setShowPreview((v) => !v)}
+              className={`flex items-center gap-1 rounded px-1.5 py-0.5 transition ${
+                showPreview
+                  ? "bg-alpine/15 text-alpine"
+                  : "text-muted hover:bg-cab-hi hover:text-ink"
+              }`}
+            >
+              {showPreview ? (
+                <>
+                  <Code2 className="h-3.5 w-3.5" />
+                  <span>CODE</span>
+                </>
+              ) : (
+                <>
+                  <Eye className="h-3.5 w-3.5" />
+                  <span>PREVIEW</span>
+                </>
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="flex items-center gap-1 rounded px-1.5 py-0.5 text-muted transition hover:bg-cab-hi hover:text-ink"
+          >
+            {copied ? (
+              <Check className="h-3.5 w-3.5 text-alpine" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
+            <span>{copied ? "COPIED" : "COPY"}</span>
+          </button>
+        </div>
+      </div>
+
+      {showPreview && canPreview ? (
+        <div className="bg-white">
+          <iframe
+            title={`${lang} preview`}
+            sandbox="allow-scripts"
+            srcDoc={previewDoc}
+            className="h-80 w-full border-0"
+          />
+        </div>
+      ) : (
+        <pre className="overflow-x-auto p-3.5 text-[13px] leading-relaxed">
+          <code className={`${className || ""} font-mono`} {...props}>
+            {children}
+          </code>
+        </pre>
+      )}
+    </div>
+  );
+}
+
+export function Markdown({
+  content,
+  streaming = false,
+}: {
+  content: string;
+  streaming?: boolean;
+}) {
+  return (
+    <div className="prose-chat text-[15px] text-ink">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        rehypePlugins={streaming ? [] : [[rehypeHighlight, { ignoreMissing: true }]]}
+        components={{
+          code: CodeBlock,
+          pre: ({ children }) => <>{children}</>,
+          a: ({ href, children, ...props }) => (
+            <a href={href} target="_blank" rel="noopener noreferrer" {...props}>
+              {children}
+            </a>
+          ),
+        }}
+      >
+        {content}
+      </ReactMarkdown>
+    </div>
+  );
+}
