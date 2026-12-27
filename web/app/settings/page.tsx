@@ -31,6 +31,7 @@ import { BrandMark } from "@/components/BrandMark";
 import { useTheme } from "@/components/ThemeProvider";
 import { api, ApiError } from "@/lib/api";
 import type {
+  AdminAccessRequest,
   AdminUser,
   AuthStatus,
   Memory,
@@ -79,6 +80,8 @@ export default function SettingsPage() {
   const [memories, setMemories] = useState<Memory[]>([]);
   const [prompts, setPrompts] = useState<SlashPrompt[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [accessRequests, setAccessRequests] = useState<AdminAccessRequest[]>([]);
+  const [reqThemeDrafts, setReqThemeDrafts] = useState<Record<string, ThemeName>>({});
   const [resetPwUserId, setResetPwUserId] = useState<string | null>(null);
   const [resetPwDraft, setResetPwDraft] = useState("");
 
@@ -163,7 +166,12 @@ export default function SettingsPage() {
     setMemories(mems);
     setPrompts(spList);
     if (status.user?.is_admin) {
-      setUsers(await api.listUsers());
+      const [userList, reqList] = await Promise.all([
+        api.listUsers(),
+        api.listAccessRequests().catch(() => []),
+      ]);
+      setUsers(userList);
+      setAccessRequests(reqList);
     }
   };
 
@@ -482,6 +490,28 @@ export default function SettingsPage() {
     }
   };
 
+  const handleApproveRequest = async (req: AdminAccessRequest) => {
+    const theme = reqThemeDrafts[req.id] || "alpine";
+    try {
+      await api.approveAccessRequest(req.id, theme);
+      setAccessRequests((prev) => prev.filter((r) => r.id !== req.id));
+      setUsers(await api.listUsers());
+      flash("ok", `Approved @${req.username} — they're in!`);
+    } catch (err) {
+      flash("err", err instanceof Error ? err.message : "Could not approve request");
+    }
+  };
+
+  const handleDeclineRequest = async (req: AdminAccessRequest) => {
+    try {
+      await api.declineAccessRequest(req.id);
+      setAccessRequests((prev) => prev.filter((r) => r.id !== req.id));
+      flash("ok", `Declined @${req.username}.`);
+    } catch (err) {
+      flash("err", err instanceof Error ? err.message : "Could not decline request");
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center font-mono text-xs uppercase tracking-widest text-muted">
@@ -530,6 +560,15 @@ export default function SettingsPage() {
             >
               <Icon className="h-3.5 w-3.5" />
               {label}
+              {id === "account" && isAdmin && accessRequests.length > 0 && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                    tab === id ? "bg-room/20 text-room" : "bg-gold text-room"
+                  }`}
+                >
+                  {accessRequests.length}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -1355,6 +1394,95 @@ export default function SettingsPage() {
                     Update Password
                   </button>
                 </form>
+
+                {isAdmin && accessRequests.length > 0 && (
+                  <div className="mm-panel space-y-3 rounded-xl border-gold/40 p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-gold">
+                          Pending Access Requests ({accessRequests.length})
+                        </h2>
+                        <p className="mt-0.5 text-xs text-muted">
+                          Approving creates their account and signs them in automatically if they
+                          are still waiting on the login screen.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {accessRequests.map((req) => (
+                        <div
+                          key={req.id}
+                          className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-cab-edge bg-lcd/80 px-3.5 py-3 text-xs"
+                        >
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-semibold text-ink">{req.display_name}</span>
+                              <span className="font-mono text-muted">@{req.username}</span>
+                              <span className="font-mono text-[10px] text-muted/70">
+                                {req.created_at.slice(0, 16).replace("T", " ")} UTC
+                              </span>
+                            </div>
+                            {req.who && (
+                              <p className="text-ink/90">
+                                <span className="font-mono text-[10px] uppercase tracking-wider text-muted">
+                                  Who:{" "}
+                                </span>
+                                {req.who}
+                              </p>
+                            )}
+                            {req.contact && (
+                              <p className="text-muted">
+                                <span className="font-mono text-[10px] uppercase tracking-wider">
+                                  Contact:{" "}
+                                </span>
+                                {req.contact}
+                              </p>
+                            )}
+                            {req.note && (
+                              <p className="italic text-muted">&ldquo;{req.note}&rdquo;</p>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <select
+                              value={reqThemeDrafts[req.id] || "alpine"}
+                              onChange={(e) =>
+                                setReqThemeDrafts((prev) => ({
+                                  ...prev,
+                                  [req.id]: e.target.value as ThemeName,
+                                }))
+                              }
+                              aria-label={`Theme for ${req.username}`}
+                              className="rounded border border-cab-edge bg-cab px-2 py-1.5 font-mono text-[10px] uppercase tracking-wider text-muted hover:text-ink focus:outline-none"
+                            >
+                              <option value="alpine" className="bg-cab">
+                                Alpine
+                              </option>
+                              <option value="rosey" className="bg-cab">
+                                Rosie
+                              </option>
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => handleApproveRequest(req)}
+                              className="rounded-lg bg-alpine px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-room hover:brightness-110"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeclineRequest(req)}
+                              className="rounded-lg border border-danger/40 bg-danger/10 px-2.5 py-1.5 font-mono text-[11px] uppercase tracking-wider text-red-300 hover:bg-danger/20"
+                            >
+                              Decline
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {isAdmin && (
                   <div className="mm-panel space-y-4 rounded-xl p-4">

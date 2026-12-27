@@ -1022,10 +1022,19 @@ export default function ChatPage() {
           <div className="flex items-center gap-1">
             <Link
               href="/settings"
-              title="Settings"
-              className="rounded-lg border border-transparent p-1.5 text-muted hover:border-cab-edge hover:bg-cab-hi hover:text-alpine"
+              title={
+                isAdmin && (auth?.pending_requests_count || 0) > 0
+                  ? `Settings (${auth?.pending_requests_count} pending access request${auth?.pending_requests_count === 1 ? "" : "s"})`
+                  : "Settings"
+              }
+              className="relative rounded-lg border border-transparent p-1.5 text-muted hover:border-cab-edge hover:bg-cab-hi hover:text-alpine"
             >
               <Settings className="h-4 w-4" />
+              {isAdmin && (auth?.pending_requests_count || 0) > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-gold px-1 font-mono text-[9px] font-bold text-room shadow">
+                  {auth?.pending_requests_count}
+                </span>
+              )}
             </Link>
             {auth?.auth_mode === "local" && (
               <button

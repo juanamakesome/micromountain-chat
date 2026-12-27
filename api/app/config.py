@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     # Optional SearXNG web search
     searxng_base_url: str = ""
 
+    # Optional ntfy webhook for instant access-request notifications
+    ntfy_url: str = ""
+    ntfy_token: str = ""
+
     # CORS
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 

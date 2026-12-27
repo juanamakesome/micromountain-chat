@@ -1,3 +1,4 @@
+import logging
 import secrets
 import time
 import uuid
@@ -6,12 +7,15 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 import aiosqlite
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
+import httpx
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 
 from app.config import settings
 from app.crypto import hash_password, hash_session_token, verify_password
 from app.db import get_db, utc_now
+
+logger = logging.getLogger(__name__)
 
 SESSION_COOKIE_NAME = "mm_session"
 
@@ -20,11 +24,19 @@ _LOGIN_WINDOW_SEC = 300.0
 _LOGIN_MAX_FAILURES = 10
 _failed_logins: dict[str, deque[float]] = defaultdict(deque)
 
+# Spam protection on /api/auth/access-requests: max 3 requests / hour per IP, max 20 open pending
+_ACCESS_REQ_WINDOW_SEC = 3600.0
+_ACCESS_REQ_MAX_PER_IP = 3
+_ACCESS_REQ_MAX_PENDING = 20
+_ACCESS_CLAIM_TTL_HOURS = 24
+_access_req_hits: dict[str, deque[float]] = defaultdict(deque)
+
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 def reset_auth_rate_limits() -> None:
     _failed_logins.clear()
+    _access_req_hits.clear()
 
 
 def _client_ip(request: Request) -> str:
@@ -57,6 +69,55 @@ def _clear_login_failures(ip: str) -> None:
     _failed_logins.pop(ip, None)
 
 
+def _check_access_request_rate_limit(ip: str) -> None:
+    now = time.monotonic()
+    q = _access_req_hits[ip]
+    while q and now - q[0] >= _ACCESS_REQ_WINDOW_SEC:
+        q.popleft()
+    if len(q) >= _ACCESS_REQ_MAX_PER_IP:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many access requests from this network. Please try again later.",
+        )
+
+
+def _record_access_request_hit(ip: str) -> None:
+    _access_req_hits[ip].append(time.monotonic())
+
+
+async def _send_ntfy_access_request(
+    *,
+    display_name: str,
+    username: str,
+    who: str,
+    contact: str,
+    note: str,
+) -> None:
+    url = settings.ntfy_url.strip()
+    if not url:
+        return
+    lines = [f"Name: {display_name} (@{username})"]
+    if who:
+        lines.append(f"Who: {who}")
+    if contact:
+        lines.append(f"Contact: {contact}")
+    if note:
+        lines.append(f"Note: {note}")
+    lines.append("Open Settings -> Account to approve or decline.")
+    headers = {
+        "Title": f"Access request: {display_name} (@{username})",
+        "Tags": "bust_in_silhouette,bell",
+        "Priority": "default",
+    }
+    if settings.ntfy_token.strip():
+        headers["Authorization"] = f"Bearer {settings.ntfy_token.strip()}"
+    try:
+        async with httpx.AsyncClient(timeout=4.0) as client:
+            await client.post(url, content="\n".join(lines).encode("utf-8"), headers=headers)
+    except Exception:
+        logger.warning("Failed to send ntfy access request notification", exc_info=True)
+
+
 ThemeName = Literal["alpine", "rosey"]
 
 
@@ -84,7 +145,53 @@ class AuthStatusOut(BaseModel):
     needs_setup: bool
     searxng_enabled: bool
     app_name: str
+    pending_requests_count: int = 0
     user: UserOut | None = None
+
+
+class AccessRequestCreate(BaseModel):
+    username: str = Field(min_length=2, max_length=64, pattern=r"^[a-zA-Z0-9._-]+$")
+    display_name: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=8, max_length=256)
+    contact: str = Field(default="", max_length=160)
+    who: str = Field(default="", max_length=160)
+    note: str = Field(default="", max_length=400)
+    website: str = Field(default="", max_length=200)  # hidden honeypot
+
+
+class AccessRequestSubmittedOut(BaseModel):
+    id: str
+    username: str
+    display_name: str
+    status: Literal["pending"] = "pending"
+    claim_token: str
+    created_at: str
+
+
+class AccessRequestStatusOut(BaseModel):
+    status: Literal["pending", "approved", "declined", "unknown"]
+    username: str | None = None
+    display_name: str | None = None
+
+
+class AccessRequestClaim(BaseModel):
+    token: str = Field(min_length=10, max_length=256)
+
+
+class AccessRequestApprove(BaseModel):
+    theme: ThemeName = "alpine"
+
+
+class AdminAccessRequestOut(BaseModel):
+    id: str
+    username: str
+    display_name: str
+    contact: str = ""
+    who: str = ""
+    note: str = ""
+    status: Literal["pending", "approved", "declined"]
+    created_at: str
+    reviewed_at: str | None = None
 
 
 class SetupRequest(BaseModel):
@@ -245,11 +352,19 @@ async def auth_status(
     user_count = row["cnt"] if row else 0
     needs_setup = settings.auth_mode == "local" and user_count == 0
     user = None if needs_setup else await _resolve_session_user(db, mm_session)
+    pending_count = 0
+    if user and user.is_admin:
+        p_cur = await db.execute(
+            "SELECT COUNT(*) AS cnt FROM access_requests WHERE status = 'pending'"
+        )
+        p_row = await p_cur.fetchone()
+        pending_count = p_row["cnt"] if p_row else 0
     return AuthStatusOut(
         auth_mode=settings.auth_mode,
         needs_setup=needs_setup,
         searxng_enabled=settings.searxng_enabled,
         app_name=settings.app_name,
+        pending_requests_count=pending_count,
         user=user,
     )
 
@@ -539,3 +654,315 @@ async def delete_user(
     await db.commit()
     if cursor.rowcount == 0:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+
+# --- Self-serve Access Requests (admin approval + optional ntfy ping) ---
+
+
+def _is_claim_expired(reviewed_at: str | None) -> bool:
+    if not reviewed_at:
+        return False
+    try:
+        reviewed = datetime.fromisoformat(reviewed_at)
+    except ValueError:
+        return True
+    return datetime.now(UTC) - reviewed > timedelta(hours=_ACCESS_CLAIM_TTL_HOURS)
+
+
+@router.post(
+    "/access-requests",
+    response_model=AccessRequestSubmittedOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_access_request(
+    body: AccessRequestCreate,
+    request: Request,
+    db: aiosqlite.Connection = Depends(get_db),
+) -> AccessRequestSubmittedOut:
+    if settings.auth_mode != "local":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Access requests are only available when local auth is enabled",
+        )
+
+    u_cur = await db.execute("SELECT COUNT(*) AS cnt FROM users")
+    u_row = await u_cur.fetchone()
+    if not u_row or u_row["cnt"] == 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Initial setup has not been completed yet",
+        )
+
+    # Silent honeypot: accept and discard bot submissions without touching DB or ntfy
+    if body.website.strip():
+        return AccessRequestSubmittedOut(
+            id=str(uuid.uuid4()),
+            username=body.username.strip(),
+            display_name=body.display_name.strip() or body.username.strip(),
+            status="pending",
+            claim_token=secrets.token_urlsafe(32),
+            created_at=utc_now(),
+        )
+
+    ip = _client_ip(request)
+    _check_access_request_rate_limit(ip)
+
+    p_cur = await db.execute(
+        "SELECT COUNT(*) AS cnt FROM access_requests WHERE status = 'pending'"
+    )
+    p_row = await p_cur.fetchone()
+    if p_row and p_row["cnt"] >= _ACCESS_REQ_MAX_PENDING:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Access request queue is full. Please contact the administrator directly.",
+        )
+
+    username = body.username.strip()
+    display_name = body.display_name.strip() or username
+    contact = body.contact.strip()
+    who = body.who.strip()
+    note = body.note.strip()
+
+    exists_user = await db.execute("SELECT id FROM users WHERE username = ?", (username,))
+    if await exists_user.fetchone():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="That username is already taken or pending review",
+        )
+    exists_req = await db.execute(
+        "SELECT id FROM access_requests WHERE username = ? AND status = 'pending'",
+        (username,),
+    )
+    if await exists_req.fetchone():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="That username is already taken or pending review",
+        )
+
+    req_id = str(uuid.uuid4())
+    raw_token = secrets.token_urlsafe(32)
+    now = utc_now()
+
+    await db.execute(
+        """
+        INSERT INTO access_requests (
+            id, username, display_name, password_hash, contact, who, note,
+            claim_token_hash, status, requester_ip, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+        """,
+        (
+            req_id,
+            username,
+            display_name,
+            hash_password(body.password),
+            contact,
+            who,
+            note,
+            hash_session_token(raw_token),
+            ip,
+            now,
+        ),
+    )
+    await db.commit()
+    _record_access_request_hit(ip)
+
+    await _send_ntfy_access_request(
+        display_name=display_name,
+        username=username,
+        who=who,
+        contact=contact,
+        note=note,
+    )
+
+    return AccessRequestSubmittedOut(
+        id=req_id,
+        username=username,
+        display_name=display_name,
+        status="pending",
+        claim_token=raw_token,
+        created_at=now,
+    )
+
+
+@router.get("/access-requests/status", response_model=AccessRequestStatusOut)
+async def access_request_status(
+    token: str = Query(min_length=10, max_length=256),
+    db: aiosqlite.Connection = Depends(get_db),
+) -> AccessRequestStatusOut:
+    cursor = await db.execute(
+        """
+        SELECT username, display_name, status, reviewed_at
+        FROM access_requests
+        WHERE claim_token_hash = ?
+        """,
+        (hash_session_token(token),),
+    )
+    row = await cursor.fetchone()
+    if not row:
+        return AccessRequestStatusOut(status="unknown")
+    if row["status"] == "approved" and _is_claim_expired(row["reviewed_at"]):
+        return AccessRequestStatusOut(status="unknown")
+    return AccessRequestStatusOut(
+        status=row["status"],
+        username=row["username"],
+        display_name=row["display_name"],
+    )
+
+
+@router.post("/access-requests/claim", response_model=UserOut)
+async def claim_access_request(
+    body: AccessRequestClaim,
+    response: Response,
+    db: aiosqlite.Connection = Depends(get_db),
+) -> UserOut:
+    token_hash = hash_session_token(body.token)
+    cursor = await db.execute(
+        """
+        SELECT id, status, approved_user_id, reviewed_at
+        FROM access_requests
+        WHERE claim_token_hash = ?
+        """,
+        (token_hash,),
+    )
+    req_row = await cursor.fetchone()
+    if (
+        not req_row
+        or req_row["status"] != "approved"
+        or not req_row["approved_user_id"]
+        or _is_claim_expired(req_row["reviewed_at"])
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Approval token is invalid or has expired. Please sign in normally.",
+        )
+
+    user_cur = await db.execute("SELECT * FROM users WHERE id = ?", (req_row["approved_user_id"],))
+    user_row = await user_cur.fetchone()
+    if not user_row or bool(user_row["disabled"]):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account is not active",
+        )
+
+    # One-time claim: invalidate token immediately
+    await db.execute(
+        "UPDATE access_requests SET claim_token_hash = NULL WHERE id = ?",
+        (req_row["id"],),
+    )
+    await _create_session(db, user_row["id"], response)
+    return _row_to_user(user_row)
+
+
+@router.get("/access-requests", response_model=list[AdminAccessRequestOut])
+async def list_access_requests(
+    _admin: UserOut = Depends(require_admin),
+    db: aiosqlite.Connection = Depends(get_db),
+) -> list[AdminAccessRequestOut]:
+    cursor = await db.execute(
+        """
+        SELECT id, username, display_name, contact, who, note, status, created_at, reviewed_at
+        FROM access_requests
+        WHERE status = 'pending'
+        ORDER BY created_at DESC
+        """
+    )
+    rows = await cursor.fetchall()
+    return [
+        AdminAccessRequestOut(
+            id=r["id"],
+            username=r["username"],
+            display_name=r["display_name"],
+            contact=r["contact"],
+            who=r["who"],
+            note=r["note"],
+            status=r["status"],
+            created_at=r["created_at"],
+            reviewed_at=r["reviewed_at"],
+        )
+        for r in rows
+    ]
+
+
+@router.post("/access-requests/{request_id}/approve", response_model=UserOut)
+async def approve_access_request(
+    request_id: str,
+    body: AccessRequestApprove,
+    _admin: UserOut = Depends(require_admin),
+    db: aiosqlite.Connection = Depends(get_db),
+) -> UserOut:
+    cursor = await db.execute("SELECT * FROM access_requests WHERE id = ?", (request_id,))
+    req_row = await cursor.fetchone()
+    if not req_row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found")
+    if req_row["status"] != "pending":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Request has already been reviewed",
+        )
+
+    user_id = str(uuid.uuid4())
+    now = utc_now()
+    try:
+        await db.execute(
+            """
+            INSERT INTO users (
+                id, username, display_name, password_hash, is_admin, disabled, theme, created_at
+            )
+            VALUES (?, ?, ?, ?, 0, 0, ?, ?)
+            """,
+            (
+                user_id,
+                req_row["username"],
+                req_row["display_name"],
+                req_row["password_hash"],
+                body.theme,
+                now,
+            ),
+        )
+    except aiosqlite.IntegrityError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A user with that username already exists",
+        ) from exc
+
+    await db.execute(
+        """
+        UPDATE access_requests
+        SET status = 'approved', approved_user_id = ?, reviewed_at = ?
+        WHERE id = ?
+        """,
+        (user_id, now, request_id),
+    )
+    await db.commit()
+    return UserOut(
+        id=user_id,
+        username=req_row["username"],
+        display_name=req_row["display_name"],
+        is_admin=False,
+        disabled=False,
+        theme=body.theme,
+        created_at=now,
+    )
+
+
+@router.post("/access-requests/{request_id}/decline", status_code=status.HTTP_204_NO_CONTENT)
+async def decline_access_request(
+    request_id: str,
+    _admin: UserOut = Depends(require_admin),
+    db: aiosqlite.Connection = Depends(get_db),
+) -> None:
+    now = utc_now()
+    cursor = await db.execute(
+        """
+        UPDATE access_requests
+        SET status = 'declined', reviewed_at = ?
+        WHERE id = ? AND status = 'pending'
+        """,
+        (now, request_id),
+    )
+    await db.commit()
+    if cursor.rowcount == 0:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Pending request not found"
+        )

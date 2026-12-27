@@ -24,7 +24,35 @@ export interface AuthStatus {
   needs_setup: boolean;
   searxng_enabled: boolean;
   app_name: string;
+  pending_requests_count?: number;
   user: User | null;
+}
+
+export interface AccessRequestSubmitted {
+  id: string;
+  username: string;
+  display_name: string;
+  status: "pending";
+  claim_token: string;
+  created_at: string;
+}
+
+export interface AccessRequestStatus {
+  status: "pending" | "approved" | "declined" | "unknown";
+  username?: string | null;
+  display_name?: string | null;
+}
+
+export interface AdminAccessRequest {
+  id: string;
+  username: string;
+  display_name: string;
+  contact: string;
+  who: string;
+  note: string;
+  status: "pending" | "approved" | "declined";
+  created_at: string;
+  reviewed_at: string | null;
 }
 
 export interface ProviderLiveStatus {

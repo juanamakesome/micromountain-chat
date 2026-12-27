@@ -378,3 +378,162 @@ async def test_user_theme_assignment_and_validation(
     status_resp = await authed_client.get("/api/auth/status")
     assert status_resp.status_code == 200
     assert status_resp.json()["user"]["theme"] == "rosey"
+
+
+@pytest.mark.asyncio
+async def test_access_request_approve_auto_claim_decline_honeypot_and_ntfy(
+    authed_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import auth
+
+    ntfy_calls: list[tuple[str, bytes, dict]] = []
+
+    class _FakeNtfyClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        async def __aenter__(self) -> "_FakeNtfyClient":
+            return self
+
+        async def __aexit__(self, *args) -> None:
+            return None
+
+        async def post(self, url: str, content: bytes, headers: dict) -> None:
+            ntfy_calls.append((url, content, headers))
+
+    monkeypatch.setattr(config.settings, "ntfy_url", "http://ntfy.local/chat-access")
+    monkeypatch.setattr(config.settings, "ntfy_token", "tk_test_123")
+    monkeypatch.setattr(auth.httpx, "AsyncClient", _FakeNtfyClient)
+
+    # Log out so requester is unauthenticated
+    await authed_client.post("/api/auth/logout")
+
+    # Honeypot bot submission is silently accepted but neither stored nor pinged
+    bot = await authed_client.post(
+        "/api/auth/access-requests",
+        json={
+            "username": "spambot",
+            "display_name": "Spam",
+            "password": "botpassword1",
+            "website": "https://spam.example",
+        },
+        headers={"X-Forwarded-For": "198.51.100.2"},
+    )
+    assert bot.status_code == 201
+    assert len(ntfy_calls) == 0
+
+    # Real friend submits an access request
+    req = await authed_client.post(
+        "/api/auth/access-requests",
+        json={
+            "username": "megan",
+            "display_name": "Megan",
+            "password": "meganpassword1",
+            "contact": "megan@example.com",
+            "who": "Jenn's sister",
+            "note": "Hey! Can I try Tina?",
+        },
+        headers={"X-Forwarded-For": "198.51.100.3"},
+    )
+    assert req.status_code == 201
+    req_data = req.json()
+    megan_req_id = req_data["id"]
+    megan_token = req_data["claim_token"]
+    assert len(ntfy_calls) == 1
+    assert ntfy_calls[0][0] == "http://ntfy.local/chat-access"
+    assert ntfy_calls[0][2]["Authorization"] == "Bearer tk_test_123"
+    assert b"Jenn's sister" in ntfy_calls[0][1]
+
+    # Duplicate pending username blocked
+    dup = await authed_client.post(
+        "/api/auth/access-requests",
+        json={
+            "username": "megan",
+            "display_name": "Megan 2",
+            "password": "meganpassword2",
+        },
+        headers={"X-Forwarded-For": "198.51.100.4"},
+    )
+    assert dup.status_code == 409
+
+    # Poll status while pending -> cannot claim yet
+    st = await authed_client.get(f"/api/auth/access-requests/status?token={megan_token}")
+    assert st.status_code == 200
+    assert st.json()["status"] == "pending"
+    premature = await authed_client.post(
+        "/api/auth/access-requests/claim", json={"token": megan_token}
+    )
+    assert premature.status_code == 400
+
+    # Second friend submits a request that will be declined
+    req2 = await authed_client.post(
+        "/api/auth/access-requests",
+        json={
+            "username": "stranger",
+            "display_name": "Stranger",
+            "password": "strangerpass1",
+            "who": "random internet person",
+        },
+        headers={"X-Forwarded-For": "198.51.100.5"},
+    )
+    assert req2.status_code == 201
+    stranger_id = req2.json()["id"]
+    stranger_token = req2.json()["claim_token"]
+
+    # Admin logs in -> sees pending_requests_count == 2
+    await authed_client.post(
+        "/api/auth/login", json={"username": "alice", "password": "super-secret-password"}
+    )
+    admin_status = (await authed_client.get("/api/auth/status")).json()
+    assert admin_status["pending_requests_count"] == 2
+
+    pending = (await authed_client.get("/api/auth/access-requests")).json()
+    assert len(pending) == 2
+
+    # Admin approves Megan and declines Stranger
+    approved = await authed_client.post(
+        f"/api/auth/access-requests/{megan_req_id}/approve",
+        json={"theme": "alpine"},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["username"] == "megan"
+    assert approved.json()["is_admin"] is False
+
+    declined = await authed_client.post(f"/api/auth/access-requests/{stranger_id}/decline")
+    assert declined.status_code == 204
+
+    admin_status_after = (await authed_client.get("/api/auth/status")).json()
+    assert admin_status_after["pending_requests_count"] == 0
+
+    # Log out admin; Stranger sees declined, Megan sees approved and auto-claims once
+    await authed_client.post("/api/auth/logout")
+
+    st_stranger = (
+        await authed_client.get(f"/api/auth/access-requests/status?token={stranger_token}")
+    ).json()
+    assert st_stranger["status"] == "declined"
+
+    st_megan = (
+        await authed_client.get(f"/api/auth/access-requests/status?token={megan_token}")
+    ).json()
+    assert st_megan["status"] == "approved"
+
+    claimed = await authed_client.post(
+        "/api/auth/access-requests/claim", json={"token": megan_token}
+    )
+    assert claimed.status_code == 200
+    assert claimed.json()["username"] == "megan"
+    assert (await authed_client.get("/api/auth/me")).json()["username"] == "megan"
+
+    # Reusing one-time claim token fails
+    reuse = await authed_client.post(
+        "/api/auth/access-requests/claim", json={"token": megan_token}
+    )
+    assert reuse.status_code == 400
+
+    # Megan can also sign in normally with the password she chose
+    await authed_client.post("/api/auth/logout")
+    normal_login = await authed_client.post(
+        "/api/auth/login", json={"username": "megan", "password": "meganpassword1"}
+    )
+    assert normal_login.status_code == 200

@@ -1,4 +1,7 @@
 import type {
+  AccessRequestStatus,
+  AccessRequestSubmitted,
+  AdminAccessRequest,
   AdminUser,
   Attachment,
   AuthStatus,
@@ -84,6 +87,38 @@ export const api = {
   revokeUserSessions: (id: string) =>
     request<void>(`/api/auth/users/${id}/revoke-sessions`, { method: "POST" }),
   deleteUser: (id: string) => request<void>(`/api/auth/users/${id}`, { method: "DELETE" }),
+
+  // --- Access Requests ---
+  submitAccessRequest: (data: {
+    username: string;
+    display_name: string;
+    password: string;
+    contact?: string;
+    who?: string;
+    note?: string;
+    website?: string;
+  }) =>
+    request<AccessRequestSubmitted>("/api/auth/access-requests", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  accessRequestStatus: (token: string) =>
+    request<AccessRequestStatus>(
+      `/api/auth/access-requests/status?token=${encodeURIComponent(token)}`
+    ),
+  claimAccessRequest: (token: string) =>
+    request<User>("/api/auth/access-requests/claim", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+  listAccessRequests: () => request<AdminAccessRequest[]>("/api/auth/access-requests"),
+  approveAccessRequest: (id: string, theme: ThemeName = "alpine") =>
+    request<User>(`/api/auth/access-requests/${id}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ theme }),
+    }),
+  declineAccessRequest: (id: string) =>
+    request<void>(`/api/auth/access-requests/${id}/decline`, { method: "POST" }),
 
   // --- Providers ---
   listProviders: (probe = true) =>
