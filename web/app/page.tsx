@@ -91,18 +91,18 @@ const BUILTIN_PROMPTS: SlashPrompt[] = [
 
 const ROSEY_GREETINGS = [
   "I love you <3",
-  "Hey Rosey",
-  "Kettle's on, Rosey",
+  "Hey Rosie",
+  "Kettle's on, Rosie",
   "Edna says hi",
-  "What's the next chapter, Rosey?",
+  "What's the next chapter, Rosie?",
   "Hi pretty",
-  "May your drops be Divine, Rosey",
-  "Part of your world, Rosey",
-  "Curl up with a cup, Rosey",
-  "Mirror-tier day, Rosey",
-  "French vanilla time, Rosey",
-  "What's on your mind, Rosey?",
-  "Sul sul, Rosey",
+  "May your drops be Divine, Rosie",
+  "Part of your world, Rosie",
+  "Curl up with a cup, Rosie",
+  "Mirror-tier day, Rosie",
+  "French vanilla time, Rosie",
+  "What's on your mind, Rosie?",
+  "Sul sul, Rosie",
 ];
 
 function formatCtx(ctx?: number | null): string | null {
@@ -945,42 +945,48 @@ export default function ChatPage() {
                         )}
                         <span className="truncate font-medium">{conv.title}</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setColoringId(showPicker ? null : conv.id)}
-                        title="Color tag"
-                        className={`rounded-full p-1 text-muted hover:bg-lcd/80 hover:text-ink ${
-                          showPicker ? "block" : "hidden group-hover:block"
+                      <div
+                        className={`flex shrink-0 items-center gap-0.5 transition ${
+                          showPicker || isActive
+                            ? "opacity-100"
+                            : "opacity-80 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100"
                         }`}
                       >
-                        <Palette className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRenamingId(conv.id);
-                          setRenameDraft(conv.title);
-                          setColoringId(null);
-                        }}
-                        title="Rename"
-                        className="hidden rounded-full p-1 text-muted hover:bg-lcd/80 hover:text-ink group-hover:block"
-                      >
-                        <Pencil className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteConversation(conv.id)}
-                        title="Delete"
-                        className="hidden rounded-full p-1 text-muted hover:bg-lcd/80 hover:text-danger group-hover:block"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setColoringId(showPicker ? null : conv.id)}
+                          title="Color tag"
+                          className="rounded-full p-1.5 text-muted hover:bg-lcd/80 hover:text-ink md:p-1"
+                        >
+                          <Palette className="h-3.5 w-3.5 md:h-3 md:w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRenamingId(conv.id);
+                            setRenameDraft(conv.title);
+                            setColoringId(null);
+                          }}
+                          title="Rename"
+                          className="rounded-full p-1.5 text-muted hover:bg-lcd/80 hover:text-ink md:p-1"
+                        >
+                          <Pencil className="h-3.5 w-3.5 md:h-3 md:w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteConversation(conv.id)}
+                          title="Delete"
+                          className="rounded-full p-1.5 text-muted hover:bg-lcd/80 hover:text-danger md:p-1"
+                        >
+                          <Trash2 className="h-3.5 w-3.5 md:h-3 md:w-3" />
+                        </button>
+                      </div>
                     </>
                   )}
                 </div>
 
                 {showPicker && (
-                  <div className="mt-2 flex items-center gap-1.5 border-t border-cab-edge/50 pt-2">
+                  <div className="mt-2 flex items-center gap-2 border-t border-cab-edge/50 pt-2 md:gap-1.5">
                     {SESSION_COLORS.map((swatch) => {
                       const picked = tone.id === swatch.id;
                       return (
@@ -990,7 +996,7 @@ export default function ChatPage() {
                           title={swatch.label}
                           onClick={() => handleSetConversationColor(conv.id, swatch.id)}
                           style={{ backgroundColor: swatch.dot }}
-                          className={`h-4 w-4 rounded-full transition hover:scale-115 ${
+                          className={`h-5 w-5 rounded-full transition hover:scale-115 md:h-4 md:w-4 ${
                             picked ? "ring-2 ring-ink/50 ring-offset-1 ring-offset-lcd" : ""
                           }`}
                         />
@@ -1149,7 +1155,7 @@ export default function ChatPage() {
                 onClick={() => setPreviewTheme(null)}
                 className="inline-flex items-center gap-1.5 rounded-full border border-alpine/40 bg-alpine/12 px-2.5 py-1 text-[11px] font-semibold text-alpine transition hover:bg-alpine/20"
               >
-                <span>Previewing Rosey</span>
+                <span>Previewing Rosie</span>
                 <X className="h-3 w-3" />
               </button>
             )}
@@ -1280,7 +1286,7 @@ export default function ChatPage() {
                     </div>
                     <h1 className="relative z-10 font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
                       {temporaryMode
-                        ? "Just between us, Rosey"
+                        ? "Just between us, Rosie"
                         : activeProject
                           ? activeProject.name
                           : ROSEY_GREETINGS[greetingIdx]}

@@ -203,7 +203,7 @@ export const MessageItem = memo(function MessageItem({
         </div>
 
         {!editing && !disabled && (
-          <div className="flex items-center gap-1 opacity-0 transition group-hover:opacity-100">
+          <div className="flex items-center gap-1 opacity-80 transition md:opacity-0 md:group-hover:opacity-100">
             {onEditResend && (
               <button
                 type="button"
@@ -413,7 +413,7 @@ export const MessageItem = memo(function MessageItem({
       </div>
 
       {!streaming && (body || thinking) && (
-        <div className="flex flex-wrap items-center gap-1 opacity-0 transition group-hover:opacity-100">
+        <div className="flex flex-wrap items-center gap-1 opacity-80 transition md:opacity-0 md:group-hover:opacity-100">
           <button
             type="button"
             onClick={copyMessage}

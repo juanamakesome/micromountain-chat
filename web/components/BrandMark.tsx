@@ -45,7 +45,7 @@ export function BrandMark({
               compact ? "text-base" : "text-lg"
             }`}
           >
-            Rosey
+            Rosie
           </div>
           <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-muted">
             <span className="mm-led" />

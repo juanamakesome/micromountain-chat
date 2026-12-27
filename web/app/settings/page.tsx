@@ -439,7 +439,7 @@ export default function SettingsPage() {
       }
       flash(
         "ok",
-        `Set @${u.username}'s theme to ${nextTheme === "rosey" ? "Rosey" : "Alpine Console"}.`
+        `Set @${u.username}'s theme to ${nextTheme === "rosey" ? "Rosie" : "Alpine Console"}.`
       );
     } catch (err) {
       flash("err", err instanceof Error ? err.message : "Could not update theme");
@@ -1380,7 +1380,7 @@ export default function SettingsPage() {
                         }`}
                       >
                         <Palette className="h-3.5 w-3.5" />
-                        {previewTheme === "rosey" ? "Exit Rosey Preview" : "Preview Rosey"}
+                        {previewTheme === "rosey" ? "Exit Rosie Preview" : "Preview Rosie"}
                       </button>
                     </div>
                     <form onSubmit={handleCreateUser} className="grid gap-3 sm:grid-cols-4">
@@ -1416,7 +1416,7 @@ export default function SettingsPage() {
                           Theme: Alpine
                         </option>
                         <option value="rosey" className="bg-cab">
-                          Theme: Rosey
+                          Theme: Rosie
                         </option>
                       </select>
                       <button
@@ -1453,7 +1453,7 @@ export default function SettingsPage() {
                                 )}
                                 {u.theme === "rosey" && (
                                   <span className="rounded border border-[#d8899a]/50 bg-[#d8899a]/15 px-1.5 py-0.5 font-mono text-[10px] tracking-wider text-[#d8899a]">
-                                    Rosey
+                                    Rosie
                                   </span>
                                 )}
                                 {u.disabled && (
@@ -1483,7 +1483,7 @@ export default function SettingsPage() {
                                     Alpine
                                   </option>
                                   <option value="rosey" className="bg-cab">
-                                    Rosey
+                                    Rosie
                                   </option>
                                 </select>
                                 <button

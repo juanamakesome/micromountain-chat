@@ -32,7 +32,7 @@ function syncDocumentTheme(theme: ThemeName) {
   if (theme === "rosey") {
     root.dataset.theme = "rosey";
     root.classList.remove("dark");
-    document.title = "Rosey";
+    document.title = "Rosie";
   } else {
     delete root.dataset.theme;
     root.classList.add("dark");
