@@ -13,6 +13,8 @@ import {
   Globe,
   Pencil,
   RotateCcw,
+  Shell,
+  WandSparkles,
   X,
 } from "lucide-react";
 import { memo, useEffect, useState } from "react";
@@ -50,6 +52,7 @@ function formatMs(ms?: number | null): string | null {
 
 export const MessageItem = memo(function MessageItem({
   message,
+  assistantName,
   streaming = false,
   isLastAssistant = false,
   canBranch = false,
@@ -59,6 +62,7 @@ export const MessageItem = memo(function MessageItem({
   onFork,
 }: {
   message: Message;
+  assistantName?: string;
   streaming?: boolean;
   isLastAssistant?: boolean;
   canBranch?: boolean;
@@ -138,7 +142,7 @@ export const MessageItem = memo(function MessageItem({
                     onClick={() =>
                       setLightbox({ url: `/api/files/${att.id}`, filename: att.filename })
                     }
-                    className="block overflow-hidden rounded-lg border border-cab-edge transition hover:border-alpine/70"
+                    className="rosey-card-btn block overflow-hidden rounded-xl border border-cab-edge transition hover:border-alpine/70"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
@@ -297,7 +301,7 @@ export const MessageItem = memo(function MessageItem({
             isRosey ? "mm-led" : "inline-block h-1.5 w-1.5 rounded-full bg-alpine/80"
           }
         />
-        <span className="font-semibold text-ink/90">Assistant</span>
+        <span className="font-semibold text-ink/90">{assistantName || "Assistant"}</span>
         {message.model && (
           <span className="rounded border border-cab-edge bg-cab px-1.5 py-0.5 text-[10px] normal-case tracking-normal text-muted">
             {message.model}
@@ -311,14 +315,20 @@ export const MessageItem = memo(function MessageItem({
       </div>
 
       {message.sources && message.sources.length > 0 && (
-        <div className="rounded-lg border border-cab-edge bg-cab/70">
+        <div
+          className={
+            isRosey
+              ? "overflow-hidden rounded-2xl border border-[#cde9de] bg-[#effaf5]/75"
+              : "rounded-lg border border-cab-edge bg-cab/70"
+          }
+        >
           <button
             type="button"
             onClick={() => setShowSources((v) => !v)}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left font-mono text-xs text-cyan hover:brightness-110"
+            className="rosey-row-btn flex w-full items-center gap-2 px-3 py-2 text-left font-mono text-xs text-cyan hover:brightness-110"
           >
-            <Globe className="h-3.5 w-3.5" />
-            <span>WEB SOURCES ({message.sources.length})</span>
+            {isRosey ? <Shell className="h-3.5 w-3.5" /> : <Globe className="h-3.5 w-3.5" />}
+            <span>{isRosey ? `Web Sources (${message.sources.length})` : `WEB SOURCES (${message.sources.length})`}</span>
             {showSources ? (
               <ChevronDown className="ml-auto h-3.5 w-3.5 text-muted" />
             ) : (
@@ -333,7 +343,7 @@ export const MessageItem = memo(function MessageItem({
                   href={src.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="block rounded-md border border-cab-edge/80 bg-lcd p-2.5 text-xs transition hover:border-cyan/60"
+                  className="block rounded-xl border border-cab-edge/80 bg-lcd p-2.5 text-xs transition hover:border-cyan/60"
                 >
                   <div className="flex items-center gap-1.5 font-medium text-cyan">
                     <span className="truncate">{src.title}</span>
@@ -350,13 +360,25 @@ export const MessageItem = memo(function MessageItem({
       )}
 
       {thinking && (
-        <div className="rounded-lg border border-cab-edge bg-cab/50">
+        <div
+          className={
+            isRosey
+              ? "overflow-hidden rounded-2xl border border-[#dfd3ee] bg-[#f6f1fc]/80"
+              : "rounded-lg border border-cab-edge bg-cab/50"
+          }
+        >
           <button
             type="button"
             onClick={() => setShowThinking((v) => !v)}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left font-mono text-xs text-muted hover:text-ink"
+            className="rosey-row-btn flex w-full items-center gap-2 px-3 py-2 text-left font-mono text-xs text-muted hover:text-ink"
           >
-            <Brain className={`h-3.5 w-3.5 text-cyan ${isThinkingLive ? "animate-pulse" : ""}`} />
+            {isRosey ? (
+              <WandSparkles
+                className={`h-3.5 w-3.5 text-[#8562b0] ${isThinkingLive ? "animate-pulse" : ""}`}
+              />
+            ) : (
+              <Brain className={`h-3.5 w-3.5 text-cyan ${isThinkingLive ? "animate-pulse" : ""}`} />
+            )}
             <span className="uppercase tracking-wider">{thinkLabel}</span>
             {showThinking ? (
               <ChevronDown className="ml-auto h-3.5 w-3.5" />

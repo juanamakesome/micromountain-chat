@@ -3,6 +3,7 @@ import type {
   Attachment,
   AuthStatus,
   Conversation,
+  ConversationColor,
   ConversationDetail,
   ImportResult,
   Memory,
@@ -184,6 +185,8 @@ export const api = {
       clear_project?: boolean;
       provider_id?: string | null;
       model?: string | null;
+      color?: ConversationColor | null;
+      clear_color?: boolean;
     }
   ) =>
     request<Conversation>(`/api/conversations/${id}`, {

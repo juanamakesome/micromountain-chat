@@ -244,6 +244,19 @@ async def test_projects_memories_files_and_conversations(authed_client: httpx.As
     conv = conv_resp.json()
     assert conv["provider_id"] == prov["id"]
     assert conv["model"] == "llama3.2:latest"
+    assert conv["color"] is None
+
+    colored = await authed_client.patch(
+        f"/api/conversations/{conv['id']}", json={"color": "lavender"}
+    )
+    assert colored.status_code == 200
+    assert colored.json()["color"] == "lavender"
+
+    cleared = await authed_client.patch(
+        f"/api/conversations/{conv['id']}", json={"clear_color": True}
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["color"] is None
 
 
 @pytest.mark.asyncio

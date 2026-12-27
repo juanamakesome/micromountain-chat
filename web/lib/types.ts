@@ -137,12 +137,15 @@ export interface ImportResult {
   memories_added: number;
 }
 
+export type ConversationColor = "rose" | "mint" | "lavender" | "honey" | "sea" | "peach";
+
 export interface Conversation {
   id: string;
   project_id: string | null;
   title: string;
   provider_id: string | null;
   model: string | null;
+  color?: ConversationColor | null;
   created_at: string;
   updated_at: string;
 }

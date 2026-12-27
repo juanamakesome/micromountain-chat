@@ -342,9 +342,10 @@ body {
 
 :root[data-theme="rosey"] body {
   background:
-    radial-gradient(ellipse 68% 54% at 14% 0%, rgba(214, 134, 152, 0.14), transparent 62%),
-    radial-gradient(ellipse 56% 52% at 92% 96%, rgba(78, 184, 140, 0.11), transparent 60%),
-    radial-gradient(ellipse 46% 36% at 55% 18%, rgba(255, 250, 240, 0.65), transparent 70%),
+    radial-gradient(ellipse 68% 54% at 12% 0%, rgba(218, 128, 150, 0.17), transparent 62%),
+    radial-gradient(ellipse 56% 52% at 92% 96%, rgba(72, 188, 146, 0.14), transparent 60%),
+    radial-gradient(ellipse 52% 44% at 88% 8%, rgba(162, 130, 206, 0.12), transparent 58%),
+    radial-gradient(ellipse 46% 36% at 22% 92%, rgba(232, 184, 114, 0.13), transparent 60%),
     var(--color-room);
   animation: rosey-bloom 0.45s ease-out;
 }
@@ -374,20 +375,30 @@ body {
 /* Pearl-shell & rose-blush iridescent marquee */
 :root[data-theme="rosey"] .mm-marquee {
   background:
-    radial-gradient(ellipse at 14% 20%, rgba(226, 156, 172, 0.24), transparent 62%),
-    radial-gradient(ellipse at 88% 82%, rgba(114, 210, 174, 0.18), transparent 58%),
-    linear-gradient(145deg, #fffdf9 0%, #f9ecec 56%, #f0f7f3 100%);
+    radial-gradient(ellipse at 14% 20%, rgba(226, 150, 170, 0.28), transparent 62%),
+    radial-gradient(ellipse at 88% 82%, rgba(108, 208, 172, 0.22), transparent 58%),
+    radial-gradient(ellipse at 70% 10%, rgba(176, 148, 218, 0.16), transparent 55%),
+    linear-gradient(145deg, #fffdf9 0%, #f9e9ec 54%, #edf6f2 100%);
   border: 1px solid #e4cad0;
+  border-radius: 1.25rem;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    0 6px 20px rgba(154, 96, 112, 0.09);
+    0 6px 20px rgba(154, 96, 112, 0.1);
+}
+
+/* Soft pastel washes on Rosey sidebar & top bar */
+:root[data-theme="rosey"] aside {
+  background: linear-gradient(180deg, #faf1e8 0%, #f8ebef 52%, #f1f6f3 100%);
+}
+:root[data-theme="rosey"] header {
+  background: linear-gradient(90deg, #fcf4ec 0%, #faedf1 52%, #f1f7f4 100%);
 }
 
 /* Cushioned French-vanilla cream panels (Sims 2 tactile softness) */
 :root[data-theme="rosey"] .mm-panel {
-  background: linear-gradient(180deg, #fffdf9 0%, #fbf4ea 100%);
+  background: linear-gradient(180deg, #fffdf9 0%, #fbf3ea 100%);
   border: 1px solid var(--color-cab-edge);
-  border-radius: 1.15rem;
+  border-radius: 1.35rem;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.92),
     0 10px 28px rgba(124, 82, 96, 0.09);
@@ -397,9 +408,17 @@ body {
 :root[data-theme="rosey"] .mm-lcd {
   background: var(--color-lcd);
   border: 1px solid #e5d4cc;
+  border-radius: 1rem;
   box-shadow:
     inset 0 1px 3px rgba(124, 82, 96, 0.06),
     0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+/* Unified Sims 2 pill-soft buttons & header links across Rosey */
+:root[data-theme="rosey"] button:not(.rosey-row-btn):not(.rosey-card-btn),
+:root[data-theme="rosey"] a.rounded-lg,
+:root[data-theme="rosey"] a.rounded-md {
+  border-radius: 9999px;
 }
 
 /* Faceted Sims 2 Plumbob status jewel */
@@ -420,13 +439,13 @@ body {
   border-radius: 9999px;
   background-image: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.26) 0%,
-    rgba(255, 255, 255, 0.04) 52%,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 255, 255, 0.05) 52%,
     rgba(92, 26, 44, 0.08) 100%
   );
   box-shadow:
     0 4px 14px rgba(184, 86, 107, 0.26),
-    inset 0 1px 0 rgba(255, 255, 255, 0.48);
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
   text-transform: none;
   letter-spacing: 0.02em;
 }

@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS conversations (
     title TEXT NOT NULL DEFAULT 'New Chat',
     provider_id TEXT REFERENCES providers(id) ON DELETE SET NULL,
     model TEXT,
+    color TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -182,6 +183,11 @@ async def _migrate_schema_if_needed(db: aiosqlite.Connection) -> None:
         await db.execute("ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0")
     if user_cols and "theme" not in user_cols:
         await db.execute("ALTER TABLE users ADD COLUMN theme TEXT NOT NULL DEFAULT 'alpine'")
+
+    conv_cur = await db.execute("PRAGMA table_info(conversations)")
+    conv_cols = {row[1] for row in await conv_cur.fetchall()}
+    if conv_cols and "color" not in conv_cols:
+        await db.execute("ALTER TABLE conversations ADD COLUMN color TEXT")
 
 
 async def _maybe_seed_default_provider(db: aiosqlite.Connection) -> None:

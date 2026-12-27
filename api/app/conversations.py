@@ -1,6 +1,6 @@
 import json
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 import aiosqlite
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -25,12 +25,16 @@ class MessageOut(BaseModel):
     created_at: str
 
 
+ConversationColor = Literal["rose", "mint", "lavender", "honey", "sea", "peach"]
+
+
 class ConversationOut(BaseModel):
     id: str
     project_id: str | None = None
     title: str
     provider_id: str | None = None
     model: str | None = None
+    color: ConversationColor | None = None
     created_at: str
     updated_at: str
 
@@ -44,6 +48,7 @@ class ConversationCreate(BaseModel):
     title: str = Field(default="New Chat", min_length=1, max_length=200)
     provider_id: str | None = None
     model: str | None = Field(default=None, max_length=200)
+    color: ConversationColor | None = None
 
 
 class ConversationUpdate(BaseModel):
@@ -52,6 +57,8 @@ class ConversationUpdate(BaseModel):
     clear_project: bool = False
     provider_id: str | None = None
     model: str | None = Field(default=None, max_length=200)
+    color: ConversationColor | None = None
+    clear_color: bool = False
 
 
 class ForkRequest(BaseModel):
@@ -63,13 +70,20 @@ class TruncateRequest(BaseModel):
     include_target: bool = True
 
 
+_VALID_COLORS = {"rose", "mint", "lavender", "honey", "sea", "peach"}
+
+
 def _row_to_conversation(row: aiosqlite.Row) -> ConversationOut:
+    keys = row.keys()
+    raw_color = row["color"] if "color" in keys else None
+    color = raw_color if raw_color in _VALID_COLORS else None
     return ConversationOut(
         id=row["id"],
         project_id=row["project_id"],
         title=row["title"],
         provider_id=row["provider_id"],
         model=row["model"],
+        color=color,
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
@@ -167,11 +181,21 @@ async def create_conversation(
     await db.execute(
         """
         INSERT INTO conversations (
-            id, user_id, project_id, title, provider_id, model, created_at, updated_at
+            id, user_id, project_id, title, provider_id, model, color, created_at, updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (conv_id, user.id, body.project_id, body.title.strip(), provider_id, model, now, now),
+        (
+            conv_id,
+            user.id,
+            body.project_id,
+            body.title.strip(),
+            provider_id,
+            model,
+            body.color,
+            now,
+            now,
+        ),
     )
     await db.commit()
     cursor = await db.execute("SELECT * FROM conversations WHERE id = ?", (conv_id,))
@@ -252,15 +276,22 @@ async def update_conversation(
 
     title = body.title.strip() if body.title is not None else row["title"]
     model = (body.model.strip() or None) if body.model is not None else row["model"]
+    existing_color = row["color"] if "color" in row.keys() else None
+    if body.clear_color:
+        color = None
+    elif body.color is not None:
+        color = body.color
+    else:
+        color = existing_color
     now = utc_now()
 
     await db.execute(
         """
         UPDATE conversations
-        SET title = ?, project_id = ?, provider_id = ?, model = ?, updated_at = ?
+        SET title = ?, project_id = ?, provider_id = ?, model = ?, color = ?, updated_at = ?
         WHERE id = ? AND user_id = ?
         """,
-        (title, project_id, provider_id, model, now, conversation_id, user.id),
+        (title, project_id, provider_id, model, color, now, conversation_id, user.id),
     )
     await db.commit()
     cursor = await db.execute("SELECT * FROM conversations WHERE id = ?", (conversation_id,))

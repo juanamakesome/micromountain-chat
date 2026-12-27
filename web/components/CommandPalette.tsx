@@ -2,8 +2,11 @@
 
 import {
   Download,
+  Flower2,
   Ghost,
+  Heart,
   MessageSquare,
+  MoonStar,
   Plus,
   Search,
   Settings,
@@ -192,20 +195,30 @@ export function CommandPalette({
                 type="button"
                 onMouseEnter={() => setSelectedIdx(idx)}
                 onClick={item.onSelect}
-                className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs transition ${
+                className={`rosey-row-btn flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs transition ${
                   active
                     ? "bg-alpine/15 text-ink"
                     : "text-muted hover:bg-cab-hi hover:text-ink"
                 }`}
               >
                 {item.id === "act-new" ? (
-                  <Plus className="h-3.5 w-3.5 text-alpine" />
+                  isRosey ? (
+                    <Flower2 className="h-3.5 w-3.5 text-alpine" />
+                  ) : (
+                    <Plus className="h-3.5 w-3.5 text-alpine" />
+                  )
                 ) : item.id === "act-temp" ? (
-                  <Ghost className="h-3.5 w-3.5 text-cyan" />
+                  isRosey ? (
+                    <MoonStar className="h-3.5 w-3.5 text-[#7d5ba6]" />
+                  ) : (
+                    <Ghost className="h-3.5 w-3.5 text-cyan" />
+                  )
                 ) : item.id === "act-export" ? (
-                  <Download className="h-3.5 w-3.5 text-alpine" />
+                  <Download className="h-3.5 w-3.5 text-cyan" />
                 ) : item.id === "act-settings" ? (
                   <Settings className="h-3.5 w-3.5 text-muted" />
+                ) : isRosey ? (
+                  <Heart className="h-3.5 w-3.5 shrink-0 text-alpine/75" />
                 ) : (
                   <MessageSquare className="h-3.5 w-3.5 shrink-0 opacity-70" />
                 )}

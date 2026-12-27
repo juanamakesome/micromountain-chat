@@ -2,15 +2,17 @@
 
 import {
   ArrowLeft,
+  BookHeart,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Eye,
   Folder,
+  Heart,
   KeyRound,
   Lock,
-  Pencil,
   Palette,
+  Pencil,
   Plus,
   Server,
   Sparkles,
@@ -18,6 +20,7 @@ import {
   Trash2,
   Upload,
   Users,
+  WandSparkles,
   X,
   XCircle,
 } from "lucide-react";
@@ -491,10 +494,10 @@ export default function SettingsPage() {
   const visibleTabs = (
     [
       ...(isAdmin ? ([["providers", "Engines", Server]] as const) : []),
-      ["projects", "Projects", Folder],
+      ["projects", "Projects", isRosey ? BookHeart : Folder],
       ["memories", "Memories", Sparkles],
-      ["prompts", "Prompts", Terminal],
-      ["account", "Account", Users],
+      ["prompts", "Prompts", isRosey ? WandSparkles : Terminal],
+      ["account", "Account", isRosey ? Heart : Users],
     ] as const
   );
 
