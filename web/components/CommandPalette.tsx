@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { Conversation } from "@/lib/types";
+import { useTheme } from "./ThemeProvider";
 
 interface PaletteItem {
   id: string;
@@ -42,6 +43,7 @@ export function CommandPalette({
   onExport: () => void;
   onOpenSettings: () => void;
 }) {
+  const { isRosey } = useTheme();
   const [query, setQuery] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
 
@@ -156,7 +158,9 @@ export function CommandPalette({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/70 px-4 pt-20 backdrop-blur-sm"
+      className={`fixed inset-0 z-50 flex items-start justify-center px-4 pt-20 backdrop-blur-sm ${
+        isRosey ? "bg-[#3c2831]/35" : "bg-black/70"
+      }`}
     >
       <div
         onClick={(e) => e.stopPropagation()}

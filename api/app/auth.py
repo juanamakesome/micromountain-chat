@@ -3,6 +3,7 @@ import time
 import uuid
 from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 import aiosqlite
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
@@ -56,12 +57,16 @@ def _clear_login_failures(ip: str) -> None:
     _failed_logins.pop(ip, None)
 
 
+ThemeName = Literal["alpine", "rosey"]
+
+
 class UserOut(BaseModel):
     id: str
     username: str
     display_name: str
     is_admin: bool
     disabled: bool = False
+    theme: ThemeName = "alpine"
     created_at: str
 
 
@@ -103,22 +108,27 @@ class CreateUserRequest(BaseModel):
     display_name: str = Field(default="", max_length=100)
     password: str = Field(min_length=8, max_length=256)
     is_admin: bool = False
+    theme: ThemeName = "alpine"
 
 
 class UpdateUserRequest(BaseModel):
     disabled: bool | None = None
     reset_password: str | None = Field(default=None, min_length=8, max_length=256)
     display_name: str | None = Field(default=None, min_length=1, max_length=100)
+    theme: ThemeName | None = None
 
 
 def _row_to_user(row: aiosqlite.Row) -> UserOut:
     keys = row.keys()
+    raw_theme = row["theme"] if "theme" in keys and row["theme"] else "alpine"
+    theme: ThemeName = "rosey" if raw_theme == "rosey" else "alpine"
     return UserOut(
         id=row["id"],
         username=row["username"],
         display_name=row["display_name"],
         is_admin=bool(row["is_admin"]),
         disabled=bool(row["disabled"]) if "disabled" in keys else False,
+        theme=theme,
         created_at=row["created_at"],
     )
 
@@ -424,9 +434,9 @@ async def create_user(
         await db.execute(
             """
             INSERT INTO users (
-                id, username, display_name, password_hash, is_admin, disabled, created_at
+                id, username, display_name, password_hash, is_admin, disabled, theme, created_at
             )
-            VALUES (?, ?, ?, ?, ?, 0, ?)
+            VALUES (?, ?, ?, ?, ?, 0, ?, ?)
             """,
             (
                 user_id,
@@ -434,6 +444,7 @@ async def create_user(
                 display,
                 hash_password(body.password),
                 1 if body.is_admin else 0,
+                body.theme,
                 now,
             ),
         )
@@ -449,6 +460,7 @@ async def create_user(
         display_name=display,
         is_admin=body.is_admin,
         disabled=False,
+        theme=body.theme,
         created_at=now,
     )
 
@@ -478,10 +490,16 @@ async def update_user(
         if body.reset_password is not None
         else row["password_hash"]
     )
+    existing_theme = row["theme"] if "theme" in row.keys() and row["theme"] else "alpine"
+    theme = body.theme if body.theme is not None else existing_theme
 
     await db.execute(
-        "UPDATE users SET display_name = ?, disabled = ?, password_hash = ? WHERE id = ?",
-        (display_name, disabled, pw_hash, user_id),
+        """
+        UPDATE users
+        SET display_name = ?, disabled = ?, password_hash = ?, theme = ?
+        WHERE id = ?
+        """,
+        (display_name, disabled, pw_hash, theme, user_id),
     )
     if body.disabled is True or body.reset_password is not None:
         await db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))

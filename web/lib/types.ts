@@ -1,9 +1,12 @@
+export type ThemeName = "alpine" | "rosey";
+
 export interface User {
   id: string;
   username: string;
   display_name: string;
   is_admin: boolean;
   disabled?: boolean;
+  theme?: ThemeName;
   created_at: string;
 }
 

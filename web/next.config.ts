@@ -4,8 +4,14 @@ const apiInternalUrl = (
   process.env.API_INTERNAL_BASE_URL || "http://127.0.0.1:8000"
 ).replace(/\/+$/, "");
 
+const allowedDevOrigins = (process.env.ALLOWED_DEV_ORIGINS || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+
 const nextConfig: NextConfig = {
   output: "standalone",
+  ...(allowedDevOrigins.length > 0 ? { allowedDevOrigins } : {}),
   async headers() {
     return [
       {

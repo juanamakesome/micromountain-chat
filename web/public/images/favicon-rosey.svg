@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fffbf4" />
+      <stop offset="100%" stop-color="#f6e0e5" />
+    </linearGradient>
+    <linearGradient id="plumbob-l" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#b8f7dc" />
+      <stop offset="55%" stop-color="#48c78e" />
+      <stop offset="100%" stop-color="#228c64" />
+    </linearGradient>
+    <linearGradient id="plumbob-r" x1="0.2" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#7be8b9" />
+      <stop offset="55%" stop-color="#2da675" />
+      <stop offset="100%" stop-color="#196b4d" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)" stroke="#dfb8c1" stroke-width="2.5" />
+  <!-- Faceted Sims 2 Plumbob -->
+  <polygon points="32,8 18,32 32,56" fill="url(#plumbob-l)" />
+  <polygon points="32,8 46,32 32,56" fill="url(#plumbob-r)" />
+  <polygon points="32,8 25,32 32,37 39,32" fill="#d9ffee" opacity="0.55" />
+  <polygon points="32,8 18,32 32,56 46,32" fill="none" stroke="#1d7454" stroke-width="1.4" stroke-linejoin="round" />
+  <!-- Tiny candlelight sparkle -->
+  <path d="M49 14 L50.4 17.6 L54 19 L50.4 20.4 L49 24 L47.6 20.4 L44 19 L47.6 17.6 Z" fill="#cfa054" />
+</svg>

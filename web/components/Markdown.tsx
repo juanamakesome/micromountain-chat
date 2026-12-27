@@ -5,6 +5,7 @@ import { isValidElement, useState, type ComponentPropsWithoutRef, type ReactNode
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
+import { useTheme } from "./ThemeProvider";
 
 function extractText(node: ReactNode): string {
   if (typeof node === "string" || typeof node === "number") return String(node);
@@ -20,6 +21,7 @@ function CodeBlock({
   children,
   ...props
 }: ComponentPropsWithoutRef<"code">) {
+  const { isRosey } = useTheme();
   const [copied, setCopied] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
 
@@ -40,9 +42,11 @@ function CodeBlock({
   }
 
   const canPreview = lang === "html" || lang === "svg";
+  const svgBg = isRosey ? "#f9f3e5" : "#080c10";
+  const svgFg = isRosey ? "#3c2831" : "#e6edf5";
   const previewDoc =
     lang === "svg"
-      ? `<!doctype html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#080c10;color:#e6edf5;">${codeText}</body></html>`
+      ? `<!doctype html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:${svgBg};color:${svgFg};">${codeText}</body></html>`
       : codeText;
 
   const handleCopy = async () => {

@@ -35,6 +35,41 @@
   font-style: normal;
   font-display: swap;
 }
+@font-face {
+  font-family: "Fraunces";
+  src: url("/fonts/fraunces-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Fraunces";
+  src: url("/fonts/fraunces-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Nunito";
+  src: url("/fonts/nunito-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Nunito";
+  src: url("/fonts/nunito-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Nunito";
+  src: url("/fonts/nunito-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
 
 @theme {
   --color-room: #06080a;
@@ -68,6 +103,7 @@ body {
   color: var(--color-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  transition: background-color 0.45s ease, color 0.35s ease;
 }
 
 ::selection {
@@ -260,4 +296,265 @@ body {
 }
 .hljs-deletion {
   color: #f87171;
+}
+
+/* ============================================================================
+   ROSEY BESPOKE THEME
+   French Vanilla Cream · Dusty Rose · Plumbob Mint / Seafoam · Cozy Bookshop
+   ============================================================================ */
+
+@keyframes rosey-bloom {
+  0% { opacity: 0.72; }
+  100% { opacity: 1; }
+}
+
+@keyframes rosey-plumbob-pulse {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+    filter: drop-shadow(0 0 4px rgba(62, 196, 142, 0.65));
+  }
+  50% {
+    transform: translateY(-1.5px) scale(1.06);
+    filter: drop-shadow(0 0 8px rgba(62, 196, 142, 0.9));
+  }
+}
+
+:root[data-theme="rosey"] {
+  color-scheme: light;
+
+  --color-room: #f9f3e5;
+  --color-lcd: #fffcf6;
+  --color-cab: #f3e7d8;
+  --color-cab-hi: #f5e2e4;
+  --color-cab-edge: #e4d1c9;
+  --color-ink: #3c2831;
+  --color-muted: #7c626d;
+  --color-alpine: #b8566b;
+  --color-alpine-dim: #984256;
+  --color-cyan: #2a8a6e;
+  --color-gold: #b88233;
+  --color-danger: #c6475a;
+
+  --font-display: "Fraunces", Georgia, "Palatino Linotype", serif;
+  --font-sans: "Nunito", ui-rounded, "SF Pro Rounded", system-ui, -apple-system, sans-serif;
+  --font-mono: "Nunito", ui-rounded, "SF Pro Rounded", system-ui, -apple-system, sans-serif;
+}
+
+:root[data-theme="rosey"] body {
+  background:
+    radial-gradient(ellipse 68% 54% at 14% 0%, rgba(214, 134, 152, 0.14), transparent 62%),
+    radial-gradient(ellipse 56% 52% at 92% 96%, rgba(78, 184, 140, 0.11), transparent 60%),
+    radial-gradient(ellipse 46% 36% at 55% 18%, rgba(255, 250, 240, 0.65), transparent 70%),
+    var(--color-room);
+  animation: rosey-bloom 0.45s ease-out;
+}
+
+:root[data-theme="rosey"] ::selection {
+  background: rgba(184, 86, 107, 0.22);
+  color: #321f28;
+}
+
+:root[data-theme="rosey"] code,
+:root[data-theme="rosey"] pre,
+:root[data-theme="rosey"] kbd {
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+:root[data-theme="rosey"] ::-webkit-scrollbar-track {
+  background: var(--color-room);
+}
+:root[data-theme="rosey"] ::-webkit-scrollbar-thumb {
+  background: #dec8c0;
+  border-radius: 9999px;
+}
+:root[data-theme="rosey"] ::-webkit-scrollbar-thumb:hover {
+  background: #cba9a0;
+}
+
+/* Pearl-shell & rose-blush iridescent marquee */
+:root[data-theme="rosey"] .mm-marquee {
+  background:
+    radial-gradient(ellipse at 14% 20%, rgba(226, 156, 172, 0.24), transparent 62%),
+    radial-gradient(ellipse at 88% 82%, rgba(114, 210, 174, 0.18), transparent 58%),
+    linear-gradient(145deg, #fffdf9 0%, #f9ecec 56%, #f0f7f3 100%);
+  border: 1px solid #e4cad0;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 6px 20px rgba(154, 96, 112, 0.09);
+}
+
+/* Cushioned French-vanilla cream panels (Sims 2 tactile softness) */
+:root[data-theme="rosey"] .mm-panel {
+  background: linear-gradient(180deg, #fffdf9 0%, #fbf4ea 100%);
+  border: 1px solid var(--color-cab-edge);
+  border-radius: 1.15rem;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 10px 28px rgba(124, 82, 96, 0.09);
+}
+
+/* Soft steamed-milk recessed inputs & chips */
+:root[data-theme="rosey"] .mm-lcd {
+  background: var(--color-lcd);
+  border: 1px solid #e5d4cc;
+  box-shadow:
+    inset 0 1px 3px rgba(124, 82, 96, 0.06),
+    0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+/* Faceted Sims 2 Plumbob status jewel */
+:root[data-theme="rosey"] .mm-led {
+  display: inline-block;
+  width: 9px;
+  height: 14px;
+  border-radius: 0;
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+  background: linear-gradient(135deg, #c6fce5 0%, #48c992 46%, #1f9b6c 100%);
+  box-shadow: none;
+  filter: drop-shadow(0 0 4px rgba(56, 198, 142, 0.65));
+}
+
+/* Sims 2 glossy tactile primary buttons */
+:root[data-theme="rosey"] button.bg-alpine,
+:root[data-theme="rosey"] a.bg-alpine {
+  border-radius: 9999px;
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.26) 0%,
+    rgba(255, 255, 255, 0.04) 52%,
+    rgba(92, 26, 44, 0.08) 100%
+  );
+  box-shadow:
+    0 4px 14px rgba(184, 86, 107, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.48);
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+:root[data-theme="rosey"] button.bg-alpine:hover,
+:root[data-theme="rosey"] a.bg-alpine:hover {
+  transform: translateY(-0.5px);
+}
+
+/* Soften uppercase terminal feel in Rosey UI */
+:root[data-theme="rosey"] .uppercase {
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+/* Legible berry-crimson error text on cream */
+:root[data-theme="rosey"] .text-red-300,
+:root[data-theme="rosey"] .text-red-400 {
+  color: #b43c4e;
+}
+
+/* Cozy storybook prose inside assistant bubbles */
+:root[data-theme="rosey"] .prose-chat {
+  color: var(--color-ink);
+  line-height: 1.75;
+}
+:root[data-theme="rosey"] .prose-chat h1,
+:root[data-theme="rosey"] .prose-chat h2,
+:root[data-theme="rosey"] .prose-chat h3 {
+  font-family: var(--font-display);
+  color: #321f28;
+  font-weight: 600;
+}
+:root[data-theme="rosey"] .prose-chat blockquote {
+  border-left: 3px solid var(--color-alpine);
+  background: rgba(245, 226, 228, 0.42);
+  border-radius: 0 0.75rem 0.75rem 0;
+  padding: 0.55rem 0.95rem;
+  color: #624a55;
+}
+:root[data-theme="rosey"] .prose-chat a {
+  color: var(--color-cyan);
+  text-decoration-color: rgba(42, 138, 110, 0.45);
+}
+:root[data-theme="rosey"] .prose-chat a:hover {
+  color: #1f6e57;
+}
+:root[data-theme="rosey"] .prose-chat th {
+  color: #5e4450;
+  font-family: var(--font-sans);
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+/* Glowing mint Plumbob streaming cursor */
+:root[data-theme="rosey"] .mm-streaming .prose-chat > :last-child::after {
+  width: 0.55rem;
+  height: 0.9rem;
+  margin-left: 0.25rem;
+  vertical-align: -0.14em;
+  border-radius: 0;
+  clip-path: polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%);
+  background: linear-gradient(135deg, #c6fce5 0%, #48c992 48%, #1f9b6c 100%);
+  box-shadow: none;
+  animation: rosey-plumbob-pulse 1.05s ease-in-out infinite;
+}
+
+/* Warm parchment syntax highlighting for code blocks */
+:root[data-theme="rosey"] .hljs {
+  color: #3c2831;
+}
+:root[data-theme="rosey"] .hljs-comment,
+:root[data-theme="rosey"] .hljs-quote {
+  color: #967e88;
+  font-style: italic;
+}
+:root[data-theme="rosey"] .hljs-keyword,
+:root[data-theme="rosey"] .hljs-selector-tag,
+:root[data-theme="rosey"] .hljs-subst,
+:root[data-theme="rosey"] .hljs-meta .hljs-keyword {
+  color: #8f4773;
+  font-weight: 600;
+}
+:root[data-theme="rosey"] .hljs-string,
+:root[data-theme="rosey"] .hljs-doctag,
+:root[data-theme="rosey"] .hljs-addition {
+  color: #267d62;
+}
+:root[data-theme="rosey"] .hljs-number,
+:root[data-theme="rosey"] .hljs-literal,
+:root[data-theme="rosey"] .hljs-variable,
+:root[data-theme="rosey"] .hljs-template-variable,
+:root[data-theme="rosey"] .hljs-attr {
+  color: #b07324;
+}
+:root[data-theme="rosey"] .hljs-title,
+:root[data-theme="rosey"] .hljs-section,
+:root[data-theme="rosey"] .hljs-selector-id,
+:root[data-theme="rosey"] .hljs-title.function_ {
+  color: #b8566b;
+}
+:root[data-theme="rosey"] .hljs-type,
+:root[data-theme="rosey"] .hljs-class .hljs-title,
+:root[data-theme="rosey"] .hljs-title.class_,
+:root[data-theme="rosey"] .hljs-built_in {
+  color: #5b5fa3;
+}
+:root[data-theme="rosey"] .hljs-tag,
+:root[data-theme="rosey"] .hljs-name,
+:root[data-theme="rosey"] .hljs-attribute {
+  color: #2c7c8f;
+}
+:root[data-theme="rosey"] .hljs-deletion {
+  color: #c6475a;
+}
+
+/* Seamless transparent Edna watercolor vignette */
+.rosey-edna-vignette {
+  filter: drop-shadow(0 8px 22px rgba(138, 86, 98, 0.08));
+}
+
+@keyframes rosey-doodle-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+.rosey-doodle-float {
+  animation: rosey-doodle-float 5.5s ease-in-out infinite;
 }

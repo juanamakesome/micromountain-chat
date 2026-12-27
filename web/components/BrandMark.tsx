@@ -1,5 +1,31 @@
 "use client";
 
+import { useTheme } from "./ThemeProvider";
+
+function EdnaBadge({ compact }: { compact: boolean }) {
+  return (
+    <div
+      className={`shrink-0 overflow-hidden rounded-xl border border-[#e3c6ce] bg-[#faf4e4] shadow-[0_3px_10px_rgba(184,86,107,0.14)] ${
+        compact ? "h-9 w-9" : "h-11 w-11"
+      }`}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/images/edna-icon.webp"
+        alt="Edna"
+        className="h-full w-full object-cover"
+      />
+    </div>
+  );
+}
+
+function mapRoseySubtitle(subtitle: string): string {
+  const upper = subtitle.trim().toUpperCase();
+  if (upper === "CHAT CONSOLE" || upper === "CHAT V2") return "Cozy Nook";
+  if (upper === "SYSTEM SETTINGS") return "Preferences";
+  return subtitle;
+}
+
 export function BrandMark({
   subtitle = "CHAT CONSOLE",
   compact = false,
@@ -7,6 +33,29 @@ export function BrandMark({
   subtitle?: string;
   compact?: boolean;
 }) {
+  const { isRosey } = useTheme();
+
+  if (isRosey) {
+    return (
+      <div className="flex min-w-0 items-center gap-2.5">
+        <EdnaBadge compact={compact} />
+        <div className="min-w-0 leading-tight">
+          <div
+            className={`truncate font-display font-semibold tracking-tight text-alpine ${
+              compact ? "text-base" : "text-lg"
+            }`}
+          >
+            Rosey
+          </div>
+          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-muted">
+            <span className="mm-led" />
+            <span className="truncate">{mapRoseySubtitle(subtitle)}</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex items-center gap-2.5 min-w-0">
       <div

@@ -31,6 +31,8 @@ import { BrandMark } from "@/components/BrandMark";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ContextDrawer } from "@/components/ContextDrawer";
 import { MessageItem } from "@/components/MessageItem";
+import { RoseyHeroDoodles } from "@/components/RoseyDoodles";
+import { useTheme } from "@/components/ThemeProvider";
 import { api, ApiError, streamChat } from "@/lib/api";
 import type {
   Attachment,
@@ -76,6 +78,22 @@ const BUILTIN_PROMPTS: SlashPrompt[] = [
   },
 ];
 
+const ROSEY_GREETINGS = [
+  "I love you <3",
+  "Hey Rosey",
+  "Kettle's on, Rosey",
+  "Edna says hi",
+  "What's the next chapter, Rosey?",
+  "Hi pretty",
+  "May your drops be Divine, Rosey",
+  "Part of your world, Rosey",
+  "Curl up with a cup, Rosey",
+  "Mirror-tier day, Rosey",
+  "French vanilla time, Rosey",
+  "What's on your mind, Rosey?",
+  "Sul sul, Rosey",
+];
+
 function formatCtx(ctx?: number | null): string | null {
   if (!ctx) return null;
   if (ctx >= 1024) return `${Math.round(ctx / 1024)}k ctx`;
@@ -86,6 +104,12 @@ type ThinkingSetting = "auto" | "on" | "off";
 
 export default function ChatPage() {
   const router = useRouter();
+  const { isRosey, previewTheme, setUserTheme, setPreviewTheme, resetToAlpine } = useTheme();
+  const [greetingIdx, setGreetingIdx] = useState(0);
+
+  useEffect(() => {
+    setGreetingIdx(Math.floor(Math.random() * ROSEY_GREETINGS.length));
+  }, []);
 
   const [auth, setAuth] = useState<AuthStatus | null>(null);
   const [booting, setBooting] = useState(true);
@@ -198,10 +222,12 @@ export default function ChatPage() {
       try {
         const status = await api.authStatus();
         if (status.needs_setup || (!status.user && status.auth_mode !== "none")) {
+          resetToAlpine();
           router.replace("/login");
           return;
         }
         setAuth(status);
+        setUserTheme(status.user?.theme);
 
         const [provList, projList, convList, memList, promptList] = await Promise.all([
           api.listProviders(true),
@@ -233,7 +259,7 @@ export default function ChatPage() {
         setBooting(false);
       }
     })();
-  }, [router]);
+  }, [router, setUserTheme, resetToAlpine]);
 
   useEffect(() => {
     if (booting || !auth) return;
@@ -344,6 +370,12 @@ export default function ChatPage() {
     setTrimmedNotice(0);
     setPendingAttachments([]);
     setError(null);
+    setGreetingIdx((prev) => {
+      if (ROSEY_GREETINGS.length <= 1) return 0;
+      let next = Math.floor(Math.random() * ROSEY_GREETINGS.length);
+      if (next === prev) next = (prev + 1) % ROSEY_GREETINGS.length;
+      return next;
+    });
     closeSidebarOnMobile();
     if (!asTemp && activeProject?.default_provider_id) {
       const projProv = enabledProviders.find((p) => p.id === activeProject.default_provider_id);
@@ -685,6 +717,7 @@ export default function ChatPage() {
 
   const handleLogout = async () => {
     await api.logout();
+    resetToAlpine();
     router.replace("/login");
   };
 
@@ -704,7 +737,7 @@ export default function ChatPage() {
   if (booting) {
     return (
       <div className="flex h-screen items-center justify-center font-mono text-xs uppercase tracking-widest text-muted">
-        Initializing console...
+        {isRosey ? "Reticulating splines..." : "Initializing console..."}
       </div>
     );
   }
@@ -733,7 +766,9 @@ export default function ChatPage() {
       {sidebarOpen && (
         <div
           onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 z-30 bg-black/70 md:hidden"
+          className={`fixed inset-0 z-30 md:hidden ${
+            isRosey ? "bg-[#3c2831]/35 backdrop-blur-[2px]" : "bg-black/70"
+          }`}
         />
       )}
 
@@ -803,7 +838,7 @@ export default function ChatPage() {
         <div className="flex-1 space-y-0.5 overflow-y-auto p-2">
           {conversations.length === 0 && (
             <p className="px-2 py-6 text-center font-mono text-[11px] uppercase tracking-wider text-muted">
-              No sessions yet
+              {isRosey ? "No chats yet" : "No sessions yet"}
             </p>
           )}
           {conversations.map((conv) => {
@@ -1009,6 +1044,16 @@ export default function ChatPage() {
           )}
 
           <div className="ml-auto flex items-center gap-1.5">
+            {isAdmin && previewTheme === "rosey" && (
+              <button
+                type="button"
+                onClick={() => setPreviewTheme(null)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-alpine/40 bg-alpine/12 px-2.5 py-1 text-[11px] font-semibold text-alpine transition hover:bg-alpine/20"
+              >
+                <span>Previewing Rosey</span>
+                <X className="h-3 w-3" />
+              </button>
+            )}
             {selectedProvider && (
               <span
                 title={`Estimated session context: ~${estContextTokens.toLocaleString()} / ${contextLimit.toLocaleString()} tokens`}
@@ -1074,7 +1119,11 @@ export default function ChatPage() {
         {temporaryMode && (
           <div className="flex items-center justify-center gap-2 border-b border-cyan/30 bg-cyan/10 px-3 py-1.5 font-mono text-[11px] text-cyan">
             <Ghost className="h-3.5 w-3.5" />
-            <span>TEMPORARY CHAT — not saved to history and memories are paused</span>
+            <span>
+              {isRosey
+                ? "Private chat — not saved to history and memories are paused"
+                : "TEMPORARY CHAT — not saved to history and memories are paused"}
+            </span>
           </div>
         )}
 
@@ -1097,43 +1146,72 @@ export default function ChatPage() {
           >
             <div className="mx-auto max-w-3xl space-y-6 pb-8">
               {messages.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-16 text-center">
-                  <div className="mm-marquee mb-5 flex h-16 w-16 items-center justify-center rounded-2xl p-2.5">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src="/images/LOGO.svg"
-                      alt="MicroMountain"
-                      className="h-full w-full object-contain drop-shadow-[0_0_10px_rgba(108,232,43,0.4)]"
-                    />
+                isRosey ? (
+                  <div className="relative mx-auto flex max-w-xl flex-col items-center justify-center px-6 py-8 text-center sm:py-12">
+                    <RoseyHeroDoodles />
+                    <div className="relative z-10 mb-3 flex h-56 w-56 items-center justify-center sm:h-64 sm:w-64">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src="/images/edna-rosey.webp?v=3"
+                        alt="Edna curled up with French vanilla tea and a glowing Plumbob"
+                        className="rosey-edna-vignette h-full w-full select-none object-contain"
+                      />
+                    </div>
+                    <h1 className="relative z-10 font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
+                      {temporaryMode
+                        ? "Just between us, Rosey"
+                        : activeProject
+                          ? activeProject.name
+                          : ROSEY_GREETINGS[greetingIdx]}
+                    </h1>
+                    <p className="relative z-10 mt-2 max-w-md text-sm leading-relaxed text-muted">
+                      {!selectedProvider
+                        ? "Waiting for the assistant to wake up..."
+                        : temporaryMode
+                          ? "Like a whispered secret — nothing here is saved once you close it."
+                          : activeProject?.description ||
+                            "Drop a photo, type / for shortcuts, or just pour a cup and start chatting."}
+                    </p>
                   </div>
-                  <h1 className="font-display text-lg tracking-wider text-ink">
-                    {temporaryMode
-                      ? "TEMPORARY SESSION"
-                      : activeProject
-                        ? activeProject.name.toUpperCase()
-                        : selectedProvider
-                          ? `TALK TO ${selectedProvider.name.toUpperCase()}`
-                          : "READY FOR INPUT"}
-                  </h1>
-                  <p className="mt-2.5 max-w-md text-sm text-muted">
-                    {!selectedProvider
-                      ? isAdmin
-                        ? "Point MicroMountain Chat at your local inference server in Settings to bring it online."
-                        : "Waiting for the admin to bring the local AI engine online."
-                      : temporaryMode
-                        ? "Nothing here hits disk. Close or switch chats and it's gone."
-                        : activeProject?.description ||
-                          "Paste screenshots (Ctrl+V), type / for prompt shortcuts, or press Ctrl+K to jump anywhere."}
-                  </p>
-                  {!selectedProvider && isAdmin && (
-                    <Link
-                      href="/settings"
-                      className="mt-5 rounded-lg bg-alpine px-4 py-2 font-mono text-xs font-bold uppercase tracking-wider text-room shadow-[0_0_20px_rgba(108,232,43,0.2)] hover:brightness-110"
-                    >
-                      Configure Engine
-                    </Link>
-                  )}
-                </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center py-16 text-center">
+                    <div className="mm-marquee mb-5 flex h-16 w-16 items-center justify-center rounded-2xl p-2.5">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src="/images/LOGO.svg"
+                        alt="MicroMountain"
+                        className="h-full w-full object-contain drop-shadow-[0_0_10px_rgba(108,232,43,0.4)]"
+                      />
+                    </div>
+                    <h1 className="font-display text-lg tracking-wider text-ink">
+                      {temporaryMode
+                        ? "TEMPORARY SESSION"
+                        : activeProject
+                          ? activeProject.name.toUpperCase()
+                          : selectedProvider
+                            ? `TALK TO ${selectedProvider.name.toUpperCase()}`
+                            : "READY FOR INPUT"}
+                    </h1>
+                    <p className="mt-2.5 max-w-md text-sm text-muted">
+                      {!selectedProvider
+                        ? isAdmin
+                          ? "Point MicroMountain Chat at your local inference server in Settings to bring it online."
+                          : "Waiting for the admin to bring the local AI engine online."
+                        : temporaryMode
+                          ? "Nothing here hits disk. Close or switch chats and it's gone."
+                          : activeProject?.description ||
+                            "Paste screenshots (Ctrl+V), type / for prompt shortcuts, or press Ctrl+K to jump anywhere."}
+                    </p>
+                    {!selectedProvider && isAdmin && (
+                      <Link
+                        href="/settings"
+                        className="mt-5 rounded-lg bg-alpine px-4 py-2 font-mono text-xs font-bold uppercase tracking-wider text-room shadow-[0_0_20px_rgba(108,232,43,0.2)] hover:brightness-110"
+                      >
+                        Configure Engine
+                      </Link>
+                    )}
+                  </div>
+                )
               ) : (
                 messages.map((msg, idx) => (
                   <MessageItem
@@ -1338,7 +1416,11 @@ export default function ChatPage() {
                   }
                 }}
                 rows={2}
-                placeholder="Message... (/ prompts, Ctrl+V screenshots, Enter to send)"
+                placeholder={
+                  isRosey
+                    ? "Write something cozy... (/ for shortcuts, Enter to send)"
+                    : "Message... (/ prompts, Ctrl+V screenshots, Enter to send)"
+                }
                 className="max-h-48 w-full resize-none bg-transparent px-1.5 py-1 text-[15px] text-ink placeholder-muted/60 focus:outline-none"
               />
 

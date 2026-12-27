@@ -3,10 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
+import { useTheme } from "@/components/ThemeProvider";
 import { api, ApiError } from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
+  const { resetToAlpine } = useTheme();
   const [loading, setLoading] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
   const [username, setUsername] = useState("");
@@ -17,6 +19,7 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
+    resetToAlpine();
     api
       .authStatus()
       .then((status) => {
@@ -28,7 +31,7 @@ export default function LoginPage() {
       })
       .catch(() => setError("Could not reach the API server."))
       .finally(() => setLoading(false));
-  }, [router]);
+  }, [router, resetToAlpine]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

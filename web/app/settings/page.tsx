@@ -10,6 +10,7 @@ import {
   KeyRound,
   Lock,
   Pencil,
+  Palette,
   Plus,
   Server,
   Sparkles,
@@ -24,6 +25,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
+import { useTheme } from "@/components/ThemeProvider";
 import { api, ApiError } from "@/lib/api";
 import type {
   AdminUser,
@@ -33,6 +35,7 @@ import type {
   Provider,
   ProviderTestResult,
   SlashPrompt,
+  ThemeName,
 } from "@/lib/types";
 
 type Tab = "providers" | "projects" | "memories" | "prompts" | "account";
@@ -58,6 +61,7 @@ function formatCtx(ctx?: number | null): string | null {
 
 export default function SettingsPage() {
   const router = useRouter();
+  const { isRosey, previewTheme, setUserTheme, setPreviewTheme } = useTheme();
   const [tab, setTab] = useState<Tab>("providers");
   const [auth, setAuth] = useState<AuthStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -125,6 +129,7 @@ export default function SettingsPage() {
   const [newUsername, setNewUsername] = useState("");
   const [newDisplay, setNewDisplay] = useState("");
   const [newUserPw, setNewUserPw] = useState("");
+  const [newUserTheme, setNewUserTheme] = useState<ThemeName>("alpine");
 
   const flash = (kind: "ok" | "err", text: string) => {
     setMessage({ kind, text });
@@ -138,6 +143,7 @@ export default function SettingsPage() {
       return;
     }
     setAuth(status);
+    setUserTheme(status.user?.theme);
     if (!status.user?.is_admin) {
       setTab("projects");
     }
@@ -398,11 +404,13 @@ export default function SettingsPage() {
         username: newUsername.trim(),
         display_name: newDisplay.trim() || newUsername.trim(),
         password: newUserPw,
+        theme: newUserTheme,
       });
       setUsers(await api.listUsers());
       setNewUsername("");
       setNewDisplay("");
       setNewUserPw("");
+      setNewUserTheme("alpine");
       flash("ok", `Added user "${created.username}".`);
     } catch (err) {
       flash("err", err instanceof Error ? err.message : "Could not create user");
@@ -416,6 +424,22 @@ export default function SettingsPage() {
       flash("ok", u.disabled ? `Re-enabled @${u.username}.` : `Paused @${u.username}.`);
     } catch (err) {
       flash("err", err instanceof Error ? err.message : "Could not update user");
+    }
+  };
+
+  const handleSetUserTheme = async (u: AdminUser, nextTheme: ThemeName) => {
+    try {
+      await api.updateUser(u.id, { theme: nextTheme });
+      setUsers(await api.listUsers());
+      if (u.id === auth?.user?.id) {
+        setUserTheme(nextTheme);
+      }
+      flash(
+        "ok",
+        `Set @${u.username}'s theme to ${nextTheme === "rosey" ? "Rosey" : "Alpine Console"}.`
+      );
+    } catch (err) {
+      flash("err", err instanceof Error ? err.message : "Could not update theme");
     }
   };
 
@@ -484,7 +508,7 @@ export default function SettingsPage() {
             className="inline-flex items-center gap-1.5 rounded-lg border border-cab-edge bg-cab px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-ink hover:border-alpine/60 hover:text-alpine"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Console
+            {isRosey ? "Back to Chat" : "Console"}
           </Link>
         </div>
 
@@ -1331,16 +1355,32 @@ export default function SettingsPage() {
 
                 {isAdmin && (
                   <div className="mm-panel space-y-4 rounded-xl p-4">
-                    <div>
-                      <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-ink">
-                        Household &amp; Friend Accounts
-                      </h2>
-                      <p className="mt-0.5 text-xs text-muted">
-                        Non-admin accounts automatically use shared engines with gentle concurrency,
-                        rate, and context limits so your local GPUs stay responsive.
-                      </p>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-ink">
+                          Household &amp; Friend Accounts
+                        </h2>
+                        <p className="mt-0.5 text-xs text-muted">
+                          Non-admin accounts automatically use shared engines with gentle concurrency,
+                          rate, and context limits so your local GPUs stay responsive.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewTheme(previewTheme === "rosey" ? null : "rosey")
+                        }
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono text-[11px] uppercase tracking-wider transition ${
+                          previewTheme === "rosey"
+                            ? "border-alpine/60 bg-alpine/15 text-alpine"
+                            : "border-cab-edge bg-lcd text-muted hover:border-alpine/50 hover:text-ink"
+                        }`}
+                      >
+                        <Palette className="h-3.5 w-3.5" />
+                        {previewTheme === "rosey" ? "Exit Rosey Preview" : "Preview Rosey"}
+                      </button>
                     </div>
-                    <form onSubmit={handleCreateUser} className="grid gap-3 sm:grid-cols-3">
+                    <form onSubmit={handleCreateUser} className="grid gap-3 sm:grid-cols-4">
                       <input
                         required
                         value={newUsername}
@@ -1363,6 +1403,19 @@ export default function SettingsPage() {
                         placeholder="Password (min 8 chars)"
                         className="mm-lcd rounded-lg px-3 py-2 font-mono text-xs text-ink placeholder-muted/60 focus:border-alpine/60 focus:outline-none"
                       />
+                      <select
+                        value={newUserTheme}
+                        onChange={(e) => setNewUserTheme(e.target.value as ThemeName)}
+                        aria-label="Account theme"
+                        className="mm-lcd rounded-lg px-3 py-2 font-mono text-xs text-ink focus:border-alpine/60 focus:outline-none"
+                      >
+                        <option value="alpine" className="bg-cab">
+                          Theme: Alpine
+                        </option>
+                        <option value="rosey" className="bg-cab">
+                          Theme: Rosey
+                        </option>
+                      </select>
                       <button
                         type="submit"
                         className="inline-flex w-fit items-center gap-1.5 rounded-lg bg-alpine px-3.5 py-2 font-mono text-xs font-bold uppercase tracking-wider text-room hover:brightness-110"
@@ -1395,6 +1448,11 @@ export default function SettingsPage() {
                                     admin
                                   </span>
                                 )}
+                                {u.theme === "rosey" && (
+                                  <span className="rounded border border-[#d8899a]/50 bg-[#d8899a]/15 px-1.5 py-0.5 font-mono text-[10px] tracking-wider text-[#d8899a]">
+                                    Rosey
+                                  </span>
+                                )}
                                 {u.disabled && (
                                   <span className="rounded border border-danger/40 bg-danger/10 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-red-300">
                                     paused
@@ -1410,6 +1468,21 @@ export default function SettingsPage() {
 
                             {u.id !== auth?.user?.id && (
                               <div className="flex flex-wrap items-center gap-1.5">
+                                <select
+                                  value={u.theme === "rosey" ? "rosey" : "alpine"}
+                                  onChange={(e) =>
+                                    handleSetUserTheme(u, e.target.value as ThemeName)
+                                  }
+                                  aria-label={`Theme for ${u.username}`}
+                                  className="rounded border border-cab-edge bg-cab px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-muted hover:border-alpine/50 hover:text-ink focus:outline-none"
+                                >
+                                  <option value="alpine" className="bg-cab">
+                                    Alpine
+                                  </option>
+                                  <option value="rosey" className="bg-cab">
+                                    Rosey
+                                  </option>
+                                </select>
                                 <button
                                   type="button"
                                   onClick={() => handleTogglePauseUser(u)}

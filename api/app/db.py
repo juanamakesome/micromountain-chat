@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,
     is_admin INTEGER NOT NULL DEFAULT 0,
     disabled INTEGER NOT NULL DEFAULT 0,
+    theme TEXT NOT NULL DEFAULT 'alpine',
     created_at TEXT NOT NULL
 );
 
@@ -179,6 +180,8 @@ async def _migrate_schema_if_needed(db: aiosqlite.Connection) -> None:
     user_cols = {row[1] for row in await user_cur.fetchall()}
     if user_cols and "disabled" not in user_cols:
         await db.execute("ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0")
+    if user_cols and "theme" not in user_cols:
+        await db.execute("ALTER TABLE users ADD COLUMN theme TEXT NOT NULL DEFAULT 'alpine'")
 
 
 async def _maybe_seed_default_provider(db: aiosqlite.Connection) -> None:

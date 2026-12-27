@@ -18,6 +18,7 @@ import {
 import { memo, useEffect, useState } from "react";
 import type { Message } from "@/lib/types";
 import { Markdown } from "./Markdown";
+import { useTheme } from "./ThemeProvider";
 
 export function extractThinking(
   content: string,
@@ -66,6 +67,7 @@ export const MessageItem = memo(function MessageItem({
   onRegenerate?: (messageId: string) => void;
   onFork?: (messageId: string) => void;
 }) {
+  const { isRosey } = useTheme();
   const [showThinking, setShowThinking] = useState(false);
   const [showSources, setShowSources] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -119,7 +121,13 @@ export const MessageItem = memo(function MessageItem({
   if (isUser) {
     return (
       <div className="group flex flex-col items-end gap-1">
-        <div className="max-w-[85%] space-y-2 rounded-xl rounded-tr-sm border border-cab-edge bg-cab-hi px-4 py-3 text-[15px] text-ink shadow-md">
+        <div
+          className={`max-w-[85%] space-y-2 px-4 py-3 text-[15px] text-ink ${
+            isRosey
+              ? "rounded-2xl rounded-tr-sm border border-[#e6c7cf] bg-gradient-to-br from-[#fae8ec] to-[#f4dce2] shadow-[inset_0_1px_0_rgba(255,255,255,0.75),0_4px_16px_rgba(184,86,107,0.09)]"
+              : "rounded-xl rounded-tr-sm border border-cab-edge bg-cab-hi shadow-md"
+          }`}
+        >
           {message.attachments && message.attachments.length > 0 && (
             <div className="flex flex-wrap gap-2">
               {message.attachments.map((att) =>
@@ -224,7 +232,9 @@ export const MessageItem = memo(function MessageItem({
         {lightbox && (
           <div
             onClick={() => setLightbox(null)}
-            className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+            className={`fixed inset-0 z-50 flex flex-col items-center justify-center p-4 backdrop-blur-sm ${
+              isRosey ? "bg-[#3c2831]/60" : "bg-black/85"
+            }`}
           >
             <div
               onClick={(e) => e.stopPropagation()}
@@ -266,10 +276,12 @@ export const MessageItem = memo(function MessageItem({
   }
 
   const thinkLabel = isThinkingLive
-    ? `Reasoning... ${liveThinkSec.toFixed(1)}s`
+    ? `${isRosey ? "Thinking" : "Reasoning"}... ${liveThinkSec.toFixed(1)}s`
     : message.stats?.thinking_ms
       ? `Thought for ${formatMs(message.stats.thinking_ms)}`
-      : "Reasoning trace";
+      : isRosey
+        ? "Thoughts"
+        : "Reasoning trace";
 
   const statsParts: string[] = [];
   if (message.stats?.tok_per_sec) statsParts.push(`${message.stats.tok_per_sec} tok/s`);
@@ -280,7 +292,11 @@ export const MessageItem = memo(function MessageItem({
   return (
     <div className="group flex flex-col gap-2.5">
       <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-muted">
-        <span className="inline-block h-1.5 w-1.5 rounded-full bg-alpine/80" />
+        <span
+          className={
+            isRosey ? "mm-led" : "inline-block h-1.5 w-1.5 rounded-full bg-alpine/80"
+          }
+        />
         <span className="font-semibold text-ink/90">Assistant</span>
         {message.model && (
           <span className="rounded border border-cab-edge bg-cab px-1.5 py-0.5 text-[10px] normal-case tracking-normal text-muted">
@@ -360,10 +376,17 @@ export const MessageItem = memo(function MessageItem({
         {body ? (
           <Markdown content={body} streaming={streaming} />
         ) : streaming ? (
-          <span
-            className="inline-block h-4 w-2 rounded-[1px] bg-alpine shadow-[0_0_8px_rgba(108,232,43,0.75)]"
-            style={{ animation: "mm-cursor-blink 0.9s infinite" }}
-          />
+          isRosey ? (
+            <span
+              className="mm-led"
+              style={{ animation: "rosey-plumbob-pulse 1.05s ease-in-out infinite" }}
+            />
+          ) : (
+            <span
+              className="inline-block h-4 w-2 rounded-[1px] bg-alpine shadow-[0_0_8px_rgba(108,232,43,0.75)]"
+              style={{ animation: "mm-cursor-blink 0.9s infinite" }}
+            />
+          )
         ) : null}
       </div>
 

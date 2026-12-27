@@ -12,6 +12,7 @@ import type {
   ProviderTestResult,
   SearchSource,
   SlashPrompt,
+  ThemeName,
   User,
 } from "./types";
 
@@ -73,10 +74,11 @@ export const api = {
     display_name: string;
     password: string;
     is_admin?: boolean;
+    theme?: ThemeName;
   }) => request<User>("/api/auth/users", { method: "POST", body: JSON.stringify(data) }),
   updateUser: (
     id: string,
-    data: { disabled?: boolean; reset_password?: string; display_name?: string }
+    data: { disabled?: boolean; reset_password?: string; display_name?: string; theme?: ThemeName }
   ) => request<User>(`/api/auth/users/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   revokeUserSessions: (id: string) =>
     request<void>(`/api/auth/users/${id}/revoke-sessions`, { method: "POST" }),

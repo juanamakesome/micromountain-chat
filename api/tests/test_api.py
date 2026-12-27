@@ -317,3 +317,51 @@ async def test_security_headers_origin_guard_login_lockout_and_account_controls(
         headers={"X-Forwarded-For": "203.0.113.55"},
     )
     assert locked.status_code == 429
+
+
+@pytest.mark.asyncio
+async def test_user_theme_assignment_and_validation(
+    authed_client: httpx.AsyncClient,
+) -> None:
+    me = (await authed_client.get("/api/auth/me")).json()
+    assert me["theme"] == "alpine"
+
+    created = await authed_client.post(
+        "/api/auth/users",
+        json={
+            "username": "jenn",
+            "display_name": "Rosey",
+            "password": "jennpassword1",
+            "theme": "rosey",
+        },
+    )
+    assert created.status_code == 201
+    jenn = created.json()
+    assert jenn["theme"] == "rosey"
+
+    # Toggle back and forth via admin PATCH
+    to_alpine = await authed_client.patch(
+        f"/api/auth/users/{jenn['id']}", json={"theme": "alpine"}
+    )
+    assert to_alpine.status_code == 200
+    assert to_alpine.json()["theme"] == "alpine"
+
+    to_rosey = await authed_client.patch(
+        f"/api/auth/users/{jenn['id']}", json={"theme": "rosey"}
+    )
+    assert to_rosey.status_code == 200
+    assert to_rosey.json()["theme"] == "rosey"
+
+    # Reject unknown themes
+    bad = await authed_client.patch(
+        f"/api/auth/users/{jenn['id']}", json={"theme": "neon-cyber"}
+    )
+    assert bad.status_code == 422
+
+    # Logging in as Jenn exposes her theme in /api/auth/status
+    await authed_client.post(
+        "/api/auth/login", json={"username": "jenn", "password": "jennpassword1"}
+    )
+    status_resp = await authed_client.get("/api/auth/status")
+    assert status_resp.status_code == 200
+    assert status_resp.json()["user"]["theme"] == "rosey"
