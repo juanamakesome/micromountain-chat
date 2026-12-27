@@ -3,6 +3,7 @@
 import {
   ArrowDown,
   ArrowUp,
+  Ban,
   BookHeart,
   BookOpen,
   Brain,
@@ -18,6 +19,7 @@ import {
   Menu,
   MessageSquare,
   MoonStar,
+  MoreHorizontal,
   Palette,
   Paperclip,
   Pencil,
@@ -165,6 +167,7 @@ export default function ChatPage() {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [coloringId, setColoringId] = useState<string | null>(null);
+  const [expandedMenuId, setExpandedMenuId] = useState<string | null>(null);
 
   const [prompt, setPrompt] = useState("");
   const [slashIndex, setSlashIndex] = useState(0);
@@ -197,6 +200,8 @@ export default function ChatPage() {
   const closeSidebarOnMobile = () => {
     if (typeof window !== "undefined" && window.innerWidth < 768) {
       setSidebarOpen(false);
+      setExpandedMenuId(null);
+      setColoringId(null);
     }
   };
 
@@ -418,6 +423,8 @@ export default function ChatPage() {
   const selectConversation = async (convId: string) => {
     setError(null);
     setTemporaryMode(false);
+    setExpandedMenuId(null);
+    setColoringId(null);
     closeSidebarOnMobile();
     try {
       const detail = await api.getConversation(convId);
@@ -491,6 +498,8 @@ export default function ChatPage() {
   };
 
   const handleDeleteConversation = async (id: string) => {
+    setExpandedMenuId((cur) => (cur === id ? null : cur));
+    setColoringId((cur) => (cur === id ? null : cur));
     await api.deleteConversation(id);
     if (activeConvId === id) {
       setActiveConvId(null);
@@ -507,11 +516,15 @@ export default function ChatPage() {
     await refreshConversations();
   };
 
-  const handleSetConversationColor = async (id: string, color: ConversationColor) => {
+  const handleSetConversationColor = async (id: string, color: ConversationColor | null) => {
     setColoringId(null);
+    setExpandedMenuId(null);
     setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, color } : c)));
     try {
-      await api.updateConversation(id, { color });
+      await api.updateConversation(
+        id,
+        color === null ? { clear_color: true } : { color }
+      );
     } catch {
       await refreshConversations();
     }
@@ -1197,7 +1210,7 @@ export default function ChatPage() {
 
   if (booting) {
     return (
-      <div className="flex h-screen items-center justify-center font-mono text-xs uppercase tracking-widest text-muted">
+      <div className="flex h-screen items-center justify-center font-alpine-display text-xs uppercase tracking-widest text-muted">
         {isRosey ? "Reticulating splines..." : "Initializing console..."}
       </div>
     );
@@ -1226,7 +1239,11 @@ export default function ChatPage() {
       {/* Mobile backdrop */}
       {sidebarOpen && (
         <div
-          onClick={() => setSidebarOpen(false)}
+          onClick={() => {
+            setSidebarOpen(false);
+            setExpandedMenuId(null);
+            setColoringId(null);
+          }}
           className={`fixed inset-0 z-30 md:hidden ${
             isRosey ? "bg-[#3c2831]/35 backdrop-blur-[2px]" : "bg-black/70"
           }`}
@@ -1249,7 +1266,7 @@ export default function ChatPage() {
               className={
                 isRosey
                   ? "inline-flex shrink-0 items-center gap-1 rounded-full bg-alpine px-3 py-1.5 text-xs font-semibold text-room transition hover:brightness-105"
-                  : "inline-flex shrink-0 items-center gap-1 rounded-md border border-alpine/50 bg-alpine/10 px-2 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-alpine transition hover:bg-alpine hover:text-room"
+                  : "inline-flex shrink-0 items-center gap-1 rounded-md border border-alpine/50 bg-alpine/10 px-2 py-1 font-display text-[10px] uppercase tracking-wider text-alpine transition hover:bg-alpine hover:text-room"
               }
             >
               {isRosey ? <Flower2 className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
@@ -1310,7 +1327,7 @@ export default function ChatPage() {
         {/* Conversation list */}
         <div className={`flex-1 overflow-y-auto p-2 ${isRosey ? "space-y-1.5" : "space-y-0.5"}`}>
           {conversations.length === 0 && (
-            <p className="px-2 py-6 text-center font-mono text-[11px] uppercase tracking-wider text-muted">
+            <p className="px-2 py-6 text-center font-alpine-display text-[11px] uppercase tracking-wider text-muted">
               {isRosey ? "No chats yet" : "No sessions yet"}
             </p>
           )}
@@ -1318,6 +1335,7 @@ export default function ChatPage() {
             const isActive = !temporaryMode && conv.id === activeConvId;
             const tone = resolveSessionColor(conv);
             const showPicker = coloringId === conv.id;
+            const showMobileMenu = expandedMenuId === conv.id;
             return (
               <div
                 key={conv.id}
@@ -1372,20 +1390,52 @@ export default function ChatPage() {
                         )}
                         <span className="truncate font-medium">{conv.title}</span>
                       </button>
+
+                      {/* Mobile: single compact overflow toggle */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (showMobileMenu) {
+                            setExpandedMenuId(null);
+                            if (showPicker) setColoringId(null);
+                          } else {
+                            setExpandedMenuId(conv.id);
+                            setColoringId(null);
+                          }
+                        }}
+                        aria-label="Chat options"
+                        aria-expanded={showMobileMenu}
+                        className={`flex shrink-0 items-center justify-center rounded-full p-1.5 transition md:hidden ${
+                          showMobileMenu
+                            ? "bg-lcd/90 text-alpine"
+                            : "text-muted/75 hover:bg-lcd/70 hover:text-ink"
+                        }`}
+                      >
+                        {showMobileMenu ? (
+                          <X className="h-3.5 w-3.5" />
+                        ) : (
+                          <MoreHorizontal className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+
+                      {/* Desktop: hover-reveal inline actions */}
                       <div
-                        className={`flex shrink-0 items-center gap-0.5 transition ${
-                          showPicker || isActive
+                        className={`hidden shrink-0 items-center gap-0.5 transition md:flex ${
+                          showPicker
                             ? "opacity-100"
-                            : "opacity-80 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100"
+                            : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
                         }`}
                       >
                         <button
                           type="button"
                           onClick={() => setColoringId(showPicker ? null : conv.id)}
                           title="Color tag"
-                          className="rounded-full p-1.5 text-muted hover:bg-lcd/80 hover:text-ink md:p-1"
+                          className={`rounded-full p-1 transition hover:bg-lcd/80 hover:text-ink ${
+                            showPicker ? "bg-lcd/80 text-alpine" : "text-muted"
+                          }`}
                         >
-                          <Palette className="h-3.5 w-3.5 md:h-3 md:w-3" />
+                          <Palette className="h-3 w-3" />
                         </button>
                         <button
                           type="button"
@@ -1395,33 +1445,85 @@ export default function ChatPage() {
                             setColoringId(null);
                           }}
                           title="Rename"
-                          className="rounded-full p-1.5 text-muted hover:bg-lcd/80 hover:text-ink md:p-1"
+                          className="rounded-full p-1 text-muted hover:bg-lcd/80 hover:text-ink"
                         >
-                          <Pencil className="h-3.5 w-3.5 md:h-3 md:w-3" />
+                          <Pencil className="h-3 w-3" />
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDeleteConversation(conv.id)}
                           title="Delete"
-                          className="rounded-full p-1.5 text-muted hover:bg-lcd/80 hover:text-danger md:p-1"
+                          className="rounded-full p-1 text-muted hover:bg-lcd/80 hover:text-danger"
                         >
-                          <Trash2 className="h-3.5 w-3.5 md:h-3 md:w-3" />
+                          <Trash2 className="h-3 w-3" />
                         </button>
                       </div>
                     </>
                   )}
                 </div>
 
+                {/* Mobile expandable inline action strip */}
+                {showMobileMenu && renamingId !== conv.id && (
+                  <div className="mt-2 flex items-center gap-1.5 border-t border-cab-edge/50 pt-2 md:hidden">
+                    <button
+                      type="button"
+                      onClick={() => setColoringId(showPicker ? null : conv.id)}
+                      className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 font-mono text-[11px] transition ${
+                        showPicker
+                          ? "border-alpine/50 bg-alpine/12 text-alpine"
+                          : "border-cab-edge/70 bg-lcd/70 text-muted hover:text-ink"
+                      }`}
+                    >
+                      <Palette className="h-3 w-3" />
+                      <span>Color</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRenamingId(conv.id);
+                        setRenameDraft(conv.title);
+                        setColoringId(null);
+                        setExpandedMenuId(null);
+                      }}
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-cab-edge/70 bg-lcd/70 px-2 py-1.5 font-mono text-[11px] text-muted transition hover:text-ink"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      <span>Rename</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteConversation(conv.id)}
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-cab-edge/70 bg-lcd/70 px-2 py-1.5 font-mono text-[11px] text-muted transition hover:border-danger/50 hover:text-danger"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      <span>Delete</span>
+                    </button>
+                  </div>
+                )}
+
                 {showPicker && (
                   <div className="mt-2 flex items-center gap-2 border-t border-cab-edge/50 pt-2 md:gap-1.5">
+                    <button
+                      type="button"
+                      title={isRosey ? "Auto color (reset)" : "No color (default)"}
+                      aria-label={isRosey ? "Auto color" : "Remove color"}
+                      onClick={() => handleSetConversationColor(conv.id, null)}
+                      className={`flex h-5 w-5 items-center justify-center rounded-full border border-cab-edge bg-lcd text-muted transition hover:scale-110 hover:text-ink md:h-4 md:w-4 ${
+                        !conv.color ? "ring-2 ring-ink/50 ring-offset-1 ring-offset-lcd" : ""
+                      }`}
+                    >
+                      <Ban className="h-3 w-3 md:h-2.5 md:w-2.5" />
+                    </button>
                     {SESSION_COLORS.map((swatch) => {
-                      const picked = tone.id === swatch.id;
+                      const picked = conv.color === swatch.id;
                       return (
                         <button
                           key={swatch.id}
                           type="button"
-                          title={swatch.label}
-                          onClick={() => handleSetConversationColor(conv.id, swatch.id)}
+                          title={picked ? `${swatch.label} (click to remove)` : swatch.label}
+                          onClick={() =>
+                            handleSetConversationColor(conv.id, picked ? null : swatch.id)
+                          }
                           style={{ backgroundColor: swatch.dot }}
                           className={`h-5 w-5 rounded-full transition hover:scale-115 md:h-4 md:w-4 ${
                             picked ? "ring-2 ring-ink/50 ring-offset-1 ring-offset-lcd" : ""
@@ -1429,6 +1531,15 @@ export default function ChatPage() {
                         />
                       );
                     })}
+                    {conv.color && (
+                      <button
+                        type="button"
+                        onClick={() => handleSetConversationColor(conv.id, null)}
+                        className="ml-auto font-mono text-[10px] text-muted hover:text-ink"
+                      >
+                        Clear
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -1499,7 +1610,7 @@ export default function ChatPage() {
                       : "inline-block h-2 w-2 rounded-full bg-danger/80"
                   }
                 />
-                <span className="font-semibold text-ink">{selectedProvider.name}</span>
+                <span className="font-alpine-display text-xs text-ink">{selectedProvider.name}</span>
                 {(selectedModel || liveStatus?.active_model) && (
                   <span className="hidden text-cyan sm:inline">
                     {selectedModel || liveStatus?.active_model}
@@ -1625,7 +1736,7 @@ export default function ChatPage() {
               }`}
             >
               {isRosey ? <MoonStar className="h-3.5 w-3.5" /> : <Ghost className="h-3.5 w-3.5" />}
-              <span className="hidden uppercase tracking-wider sm:inline">
+              <span className="hidden font-alpine-display text-[11px] uppercase tracking-wider sm:inline">
                 {isRosey ? "Private" : "Temp"}
               </span>
             </button>
@@ -1661,7 +1772,9 @@ export default function ChatPage() {
               }`}
             >
               <FileText className="h-3.5 w-3.5" />
-              <span className="hidden uppercase tracking-wider sm:inline">Docs</span>
+              <span className="hidden font-alpine-display text-[11px] uppercase tracking-wider sm:inline">
+                Docs
+              </span>
               {documents.length > 0 && (
                 <span className="rounded-full bg-alpine/20 px-1.5 py-0.5 text-[10px] text-alpine">
                   {documents.length}
@@ -1683,7 +1796,7 @@ export default function ChatPage() {
               }`}
             >
               {isRosey ? <Sparkles className="h-3.5 w-3.5" /> : <BookOpen className="h-3.5 w-3.5" />}
-              <span className="hidden uppercase tracking-wider sm:inline">
+              <span className="hidden font-alpine-display text-[11px] uppercase tracking-wider sm:inline">
                 {isRosey ? "Memories" : "Context"}
               </span>
               {activeMemoryCount > 0 && (
@@ -1791,7 +1904,7 @@ export default function ChatPage() {
                     {!selectedProvider && isAdmin && (
                       <Link
                         href="/settings"
-                        className="mt-5 rounded-lg bg-alpine px-4 py-2 font-mono text-xs font-bold uppercase tracking-wider text-room shadow-[0_0_20px_rgba(108,232,43,0.2)] hover:brightness-110"
+                        className="mt-5 rounded-lg bg-alpine px-4 py-2 font-display text-xs uppercase tracking-wider text-room shadow-[0_0_20px_rgba(108,232,43,0.2)] hover:brightness-110"
                       >
                         Configure Engine
                       </Link>
@@ -1837,7 +1950,7 @@ export default function ChatPage() {
             <button
               type="button"
               onClick={() => scrollToBottom(true)}
-              className="mm-panel absolute bottom-4 right-5 z-10 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-alpine hover:border-alpine/70"
+              className="mm-panel absolute bottom-4 right-5 z-10 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-alpine-display text-[11px] uppercase tracking-wider text-alpine hover:border-alpine/70"
             >
               <ArrowDown className="h-3.5 w-3.5" />
               Latest
@@ -1861,7 +1974,7 @@ export default function ChatPage() {
             {/* Slash prompt autocomplete menu */}
             {slashMatches.length > 0 && (
               <div className="mm-panel absolute bottom-full left-0 right-0 z-20 mb-2 overflow-hidden rounded-xl p-1.5">
-                <div className="px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-muted">
+                <div className="px-2.5 py-1 font-alpine-display text-[10px] uppercase tracking-wider text-muted">
                   Slash Prompts (↑↓ Enter)
                 </div>
                 {slashMatches.map((item, idx) => (
@@ -1887,7 +2000,7 @@ export default function ChatPage() {
             {controlsOpen && (
               <div className="mm-panel absolute bottom-full right-0 z-20 mb-2 w-72 space-y-4 rounded-xl p-4">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-alpine">
+                  <span className="font-display text-[11px] uppercase tracking-wider text-alpine">
                     Generation Controls
                   </span>
                   <button
@@ -2196,7 +2309,7 @@ export default function ChatPage() {
                   <button
                     type="button"
                     onClick={() => abortRef.current?.abort()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-danger/50 bg-danger/15 px-3 py-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-red-300 hover:bg-danger/25"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-danger/50 bg-danger/15 px-3 py-1.5 font-alpine-display text-xs uppercase tracking-wider text-red-300 hover:bg-danger/25"
                   >
                     <Square className="h-3 w-3 fill-current" />
                     Stop
@@ -2206,7 +2319,7 @@ export default function ChatPage() {
                     type="button"
                     disabled={!prompt.trim() || !selectedProvider}
                     onClick={handleSend}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-alpine px-3.5 py-1.5 font-mono text-xs font-bold uppercase tracking-wider text-room shadow-[0_0_16px_rgba(108,232,43,0.2)] transition hover:brightness-110 disabled:opacity-35 disabled:shadow-none"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-alpine px-3.5 py-1.5 font-alpine-display text-xs uppercase tracking-wider text-room shadow-[0_0_16px_rgba(108,232,43,0.2)] transition hover:brightness-110 disabled:opacity-35 disabled:shadow-none"
                   >
                     {isRosey ? <Send className="h-3.5 w-3.5" /> : <ArrowUp className="h-3.5 w-3.5" />}
                     Send

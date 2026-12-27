@@ -185,7 +185,7 @@ export default function LoginPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center font-mono text-xs uppercase tracking-widest text-muted">
+      <div className="flex min-h-screen items-center justify-center font-display text-xs uppercase tracking-widest text-muted">
         Booting console...
       </div>
     );
@@ -215,7 +215,7 @@ export default function LoginPage() {
                   setMode("login");
                   setError(null);
                 }}
-                className={`rounded-md py-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider transition ${
+                className={`rounded-md py-1.5 font-display text-[11px] uppercase tracking-wider transition ${
                   mode === "login"
                     ? "bg-alpine text-room"
                     : "text-muted hover:text-ink"
@@ -229,7 +229,7 @@ export default function LoginPage() {
                   setMode("request");
                   setError(null);
                 }}
-                className={`rounded-md py-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider transition ${
+                className={`rounded-md py-1.5 font-display text-[11px] uppercase tracking-wider transition ${
                   mode === "request"
                     ? "bg-alpine text-room"
                     : "text-muted hover:text-ink"
@@ -254,7 +254,7 @@ export default function LoginPage() {
 
               {reqState === "approved" ? (
                 <div className="space-y-1">
-                  <p className="font-mono text-xs font-semibold uppercase tracking-wider text-alpine">
+                  <p className="font-display text-xs uppercase tracking-wider text-alpine">
                     Approved — Signing you in...
                   </p>
                   <p className="text-xs text-muted">
@@ -263,7 +263,7 @@ export default function LoginPage() {
                 </div>
               ) : reqState === "declined" ? (
                 <div className="space-y-1.5">
-                  <p className="font-mono text-xs font-semibold uppercase tracking-wider text-red-300">
+                  <p className="font-display text-xs uppercase tracking-wider text-red-300">
                     Request Not Approved
                   </p>
                   <p className="text-xs text-muted">
@@ -273,7 +273,7 @@ export default function LoginPage() {
                 </div>
               ) : (
                 <div className="space-y-2">
-                  <p className="font-mono text-xs font-semibold uppercase tracking-wider text-ink">
+                  <p className="font-display text-xs uppercase tracking-wider text-ink">
                     Request Sent for @{pendingReq.username}
                   </p>
                   <p className="text-xs leading-relaxed text-muted">
@@ -459,7 +459,7 @@ export default function LoginPage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="mt-2 w-full rounded-lg bg-alpine py-2.5 font-mono text-xs font-bold uppercase tracking-[0.14em] text-room shadow-[0_0_20px_rgba(108,232,43,0.2)] transition hover:brightness-110 disabled:opacity-50"
+                  className="mt-2 w-full rounded-lg bg-alpine py-2.5 font-display text-xs uppercase tracking-[0.12em] text-room shadow-[0_0_20px_rgba(108,232,43,0.2)] transition hover:brightness-110 disabled:opacity-50"
                 >
                   {submitting
                     ? "Working..."

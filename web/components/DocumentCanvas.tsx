@@ -457,7 +457,7 @@ export function DocumentCanvas({
             </span>
           </div>
         ) : (
-          <div className="min-w-0 flex-1 font-mono text-xs text-muted">
+          <div className="min-w-0 flex-1 font-display text-xs tracking-wider text-muted">
             {isRosey ? "Document Studio" : "DOCUMENT CANVAS"}
           </div>
         )}

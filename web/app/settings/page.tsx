@@ -565,7 +565,7 @@ export default function SettingsPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center font-mono text-xs uppercase tracking-widest text-muted">
+      <div className="flex min-h-screen items-center justify-center font-alpine-display text-xs uppercase tracking-widest text-muted">
         Loading settings...
       </div>
     );
@@ -589,7 +589,7 @@ export default function SettingsPage() {
           <BrandMark subtitle="SYSTEM SETTINGS" />
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-cab-edge bg-cab px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-ink hover:border-alpine/60 hover:text-alpine"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-cab-edge bg-cab px-3 py-1.5 font-alpine-display text-xs uppercase tracking-wider text-ink hover:border-alpine/60 hover:text-alpine"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             {isRosey ? "Back to Chat" : "Console"}
@@ -603,7 +603,7 @@ export default function SettingsPage() {
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-xs font-semibold uppercase tracking-wider transition ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-alpine-display text-xs uppercase tracking-wider transition ${
                 tab === id
                   ? "bg-alpine text-room shadow-[0_0_16px_rgba(108,232,43,0.2)]"
                   : "text-muted hover:bg-cab hover:text-ink"
@@ -641,7 +641,7 @@ export default function SettingsPage() {
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ink">
+                <h2 className="font-display text-xs tracking-[0.08em] text-ink">
                   Connected Engines
                 </h2>
                 <p className="mt-0.5 text-xs text-muted">
@@ -652,7 +652,7 @@ export default function SettingsPage() {
               <button
                 type="button"
                 onClick={() => setShowAddForm((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-cab-edge bg-cab px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-ink hover:border-alpine/60 hover:text-alpine"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-cab-edge bg-cab px-3 py-1.5 font-alpine-display text-xs uppercase tracking-wider text-ink hover:border-alpine/60 hover:text-alpine"
               >
                 {showAddForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
                 {showAddForm ? "Close" : "Add Engine"}
@@ -684,7 +684,7 @@ export default function SettingsPage() {
                                   : "inline-block h-2.5 w-2.5 rounded-full bg-danger"
                             }
                           />
-                          <span className="text-base font-semibold text-ink">{p.name}</span>
+                          <span className="font-alpine-display text-sm text-ink">{p.name}</span>
                           <span
                             className={`font-mono text-[11px] uppercase tracking-wider ${
                               !p.enabled
@@ -934,7 +934,7 @@ export default function SettingsPage() {
             {showAddForm && (
               <form onSubmit={addProvider} className="mm-panel space-y-4 rounded-xl p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-alpine">
+                  <h3 className="font-display text-xs tracking-[0.08em] text-alpine">
                     Add Inference Engine
                   </h3>
                   <div className="flex flex-wrap gap-1.5">
@@ -1053,7 +1053,7 @@ export default function SettingsPage() {
             <div className="mm-panel space-y-4 rounded-xl p-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <h3 className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ink">
+                  <h3 className="flex items-center gap-2 font-display text-xs tracking-[0.08em] text-ink">
                     <Palette className="h-4 w-4 text-gold" />
                     Image Generation &amp; Media Studio
                   </h3>
@@ -1165,7 +1165,7 @@ export default function SettingsPage() {
         {tab === "projects" && (
           <div className="space-y-6">
             <form onSubmit={addProject} className="mm-panel space-y-3 rounded-xl p-4">
-              <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-ink">
+              <h2 className="font-display text-xs tracking-[0.08em] text-ink">
                 Create Project
               </h2>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -1258,7 +1258,7 @@ export default function SettingsPage() {
         {tab === "memories" && (
           <div className="space-y-6">
             <form onSubmit={addMemory} className="mm-panel space-y-3 rounded-xl p-4">
-              <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-ink">
+              <h2 className="font-display text-xs tracking-[0.08em] text-ink">
                 Add Memory
               </h2>
               <textarea
@@ -1393,7 +1393,7 @@ export default function SettingsPage() {
           <div className="space-y-6">
             <form onSubmit={addPrompt} className="mm-panel space-y-3 rounded-xl p-4">
               <div>
-                <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-ink">
+                <h2 className="font-display text-xs tracking-[0.08em] text-ink">
                   Add Slash Prompt
                 </h2>
                 <p className="mt-0.5 text-xs text-muted">
@@ -1476,7 +1476,7 @@ export default function SettingsPage() {
             <form onSubmit={handleImportChatGpt} className="mm-panel space-y-3 rounded-xl p-4">
               <div className="flex items-center gap-2">
                 <Upload className="h-4 w-4 text-alpine" />
-                <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-ink">
+                <h2 className="font-display text-xs tracking-[0.08em] text-ink">
                   Import ChatGPT History
                 </h2>
               </div>
@@ -1525,7 +1525,7 @@ export default function SettingsPage() {
                 <form onSubmit={handleChangePassword} className="mm-panel space-y-3 rounded-xl p-4">
                   <div className="flex items-center gap-2">
                     <KeyRound className="h-4 w-4 text-alpine" />
-                    <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-ink">
+                    <h2 className="font-display text-xs tracking-[0.08em] text-ink">
                       Change Password
                     </h2>
                   </div>
@@ -1560,7 +1560,7 @@ export default function SettingsPage() {
                   <div className="mm-panel space-y-3 rounded-xl border-gold/40 p-4">
                     <div className="flex items-center justify-between gap-2">
                       <div>
-                        <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-gold">
+                        <h2 className="font-display text-xs tracking-[0.08em] text-gold">
                           Pending Access Requests ({accessRequests.length})
                         </h2>
                         <p className="mt-0.5 text-xs text-muted">
@@ -1649,7 +1649,7 @@ export default function SettingsPage() {
                   <div className="mm-panel space-y-4 rounded-xl p-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
-                        <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.12em] text-ink">
+                        <h2 className="font-display text-xs tracking-[0.08em] text-ink">
                           Household &amp; Friend Accounts
                         </h2>
                         <p className="mt-0.5 text-xs text-muted">

@@ -368,7 +368,7 @@ export const MessageItem = memo(function MessageItem({
             isRosey ? "mm-led" : "inline-block h-1.5 w-1.5 rounded-full bg-alpine/80"
           }
         />
-        <span className="font-semibold text-ink/90">{assistantName || "Assistant"}</span>
+        <span className="font-alpine-display text-xs text-ink/90">{assistantName || "Assistant"}</span>
         {message.model && (
           <span className="rounded border border-cab-edge bg-cab px-1.5 py-0.5 text-[10px] normal-case tracking-normal text-muted">
             {message.model}
