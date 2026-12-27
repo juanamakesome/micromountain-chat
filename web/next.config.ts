@@ -11,6 +11,9 @@ const allowedDevOrigins = (process.env.ALLOWED_DEV_ORIGINS || "")
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  experimental: {
+    proxyTimeout: 180_000,
+  },
   ...(allowedDevOrigins.length > 0 ? { allowedDevOrigins } : {}),
   async headers() {
     return [

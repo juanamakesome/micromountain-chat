@@ -186,9 +186,10 @@ REMOVE_BACKGROUND_TOOL: dict[str, Any] = {
     "function": {
         "name": "remove_background",
         "description": (
-            "Remove the background from an uploaded image attachment and return a new "
-            "transparent PNG cutout attachment ID that can be embedded in a document or "
-            "placed as a layer in save_design."
+            "Remove the background from any uploaded OR generated image attachment and return a "
+            "new transparent PNG cutout attachment ID. Use this whenever blending a generated "
+            "badge, sticker, icon, logo, or product photo onto a Design Canvas (or when the user "
+            "asks to cut out or blend an image seamlessly without a boxy background)."
         ),
         "parameters": {
             "type": "object",

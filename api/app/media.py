@@ -168,8 +168,8 @@ def _basic_border_cutout(data: bytes) -> bytes:
 
     img = Image.open(io.BytesIO(data)).convert("RGBA")
     w, h = img.size
-    if w * h > 4_000_000:
-        img.thumbnail((2000, 2000))
+    if w * h > 1_000_000:
+        img.thumbnail((1000, 1000))
         w, h = img.size
 
     px = img.load()
