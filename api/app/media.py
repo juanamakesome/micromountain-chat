@@ -31,6 +31,7 @@ router = APIRouter(prefix="/api/media", tags=["media"])
 _KEY_IMG_URL = "image_gen_base_url"
 _KEY_IMG_KEY = "image_gen_api_key_enc"
 _KEY_IMG_MODEL = "image_gen_model"
+_IMAGE_GEN_SEMAPHORE = asyncio.Semaphore(1)
 
 
 class MediaStatusOut(BaseModel):
@@ -346,36 +347,37 @@ async def generate_image_attachment(
         payload["model"] = cfg["model"]
 
     try:
-        async with httpx.AsyncClient(timeout=120.0, follow_redirects=False) as client:
-            resp = await client.post(endpoint, headers=headers, json=payload)
-            if resp.status_code >= 400:
-                detail = resp.text[:300]
-                raise HTTPException(
-                    status_code=status.HTTP_502_BAD_GATEWAY,
-                    detail=f"Image engine returned HTTP {resp.status_code}: {detail}",
-                )
-            body = resp.json()
-            items = body.get("data") or []
-            if not items or not isinstance(items[0], dict):
-                raise HTTPException(
-                    status_code=status.HTTP_502_BAD_GATEWAY,
-                    detail="Image engine returned no image data",
-                )
-            first = items[0]
-            img_bytes: bytes | None = None
-            if first.get("b64_json"):
-                img_bytes = base64.b64decode(first["b64_json"])
-            elif first.get("url"):
-                img_url = str(first["url"])
-                validate_provider_url(img_url)
-                dl = await client.get(img_url)
-                if dl.status_code == 200:
-                    img_bytes = dl.content
-            if not img_bytes:
-                raise HTTPException(
-                    status_code=status.HTTP_502_BAD_GATEWAY,
-                    detail="Could not decode generated image",
-                )
+        async with _IMAGE_GEN_SEMAPHORE:
+            async with httpx.AsyncClient(timeout=180.0, follow_redirects=False) as client:
+                resp = await client.post(endpoint, headers=headers, json=payload)
+                if resp.status_code >= 400:
+                    detail = resp.text[:300]
+                    raise HTTPException(
+                        status_code=status.HTTP_502_BAD_GATEWAY,
+                        detail=f"Image engine returned HTTP {resp.status_code}: {detail}",
+                    )
+                body = resp.json()
+                items = body.get("data") or []
+                if not items or not isinstance(items[0], dict):
+                    raise HTTPException(
+                        status_code=status.HTTP_502_BAD_GATEWAY,
+                        detail="Image engine returned no image data",
+                    )
+                first = items[0]
+                img_bytes: bytes | None = None
+                if first.get("b64_json"):
+                    img_bytes = base64.b64decode(first["b64_json"])
+                elif first.get("url"):
+                    img_url = str(first["url"])
+                    validate_provider_url(img_url)
+                    dl = await client.get(img_url)
+                    if dl.status_code == 200:
+                        img_bytes = dl.content
+                if not img_bytes:
+                    raise HTTPException(
+                        status_code=status.HTTP_502_BAD_GATEWAY,
+                        detail="Could not decode generated image",
+                    )
     except HTTPException:
         raise
     except httpx.HTTPError as exc:

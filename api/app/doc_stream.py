@@ -208,11 +208,12 @@ GENERATE_IMAGE_TOOL: dict[str, Any] = {
     "function": {
         "name": "generate_image",
         "description": (
-            "Generate a new image (background texture, illustration, scene, artwork) using the "
-            "configured local image generation server. Returns an attachment image_id and URL "
-            "that can be embedded in docs or used as a Design Canvas background/layer. Avoid "
-            "putting small text inside generated images — use save_design text layers for crisp "
-            "headlines and prices."
+            "Generate a new image (artwork, scene, photo, illustration, background texture) using "
+            "the configured local image generation server. Returns an attachment image_id and URL "
+            "(`/api/files/{image_id}`). To display the generated image inline in your chat reply "
+            "or a Markdown document, embed it using `![short caption](/api/files/{image_id})`. "
+            "You can also use its image_id as a Design Canvas background or layer in save_design "
+            "(use save_design text layers for crisp promo headlines and prices)."
         ),
         "parameters": {
             "type": "object",

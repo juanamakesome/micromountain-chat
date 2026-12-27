@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Code2, Copy, Eye } from "lucide-react";
+import { Check, Code2, Copy, Download, Eye } from "lucide-react";
 import { isValidElement, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
@@ -142,6 +142,32 @@ export function Markdown({
               {children}
             </a>
           ),
+          img: ({ src, alt, ...props }) => {
+            const url = typeof src === "string" ? src : "";
+            if (!url) return null;
+            return (
+              <span className="group/img relative my-3 inline-block max-w-full overflow-hidden rounded-xl border border-cab-edge bg-lcd shadow-md">
+                <a href={url} target="_blank" rel="noopener noreferrer" className="block">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={url}
+                    alt={alt || "Generated image"}
+                    className="block max-h-[480px] max-w-full object-contain"
+                    {...props}
+                  />
+                </a>
+                <a
+                  href={url}
+                  download
+                  title="Download image"
+                  className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-md border border-cab-edge bg-cab/90 px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-ink opacity-85 backdrop-blur-sm transition hover:border-alpine/70 hover:text-alpine md:opacity-0 md:group-hover/img:opacity-100"
+                >
+                  <Download className="h-3 w-3" />
+                  Save
+                </a>
+              </span>
+            );
+          },
         }}
       >
         {content}
