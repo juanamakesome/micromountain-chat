@@ -1327,7 +1327,7 @@ export default function ChatPage() {
         {/* Conversation list */}
         <div className={`flex-1 overflow-y-auto p-2 ${isRosey ? "space-y-1.5" : "space-y-0.5"}`}>
           {conversations.length === 0 && (
-            <p className="px-2 py-6 text-center font-alpine-display text-[11px] uppercase tracking-wider text-muted">
+            <p className="px-2 py-6 text-center font-mono text-[11px] uppercase tracking-wider text-muted">
               {isRosey ? "No chats yet" : "No sessions yet"}
             </p>
           )}
@@ -1610,7 +1610,7 @@ export default function ChatPage() {
                       : "inline-block h-2 w-2 rounded-full bg-danger/80"
                   }
                 />
-                <span className="font-alpine-display text-xs text-ink">{selectedProvider.name}</span>
+                <span className="font-semibold text-ink">{selectedProvider.name}</span>
                 {(selectedModel || liveStatus?.active_model) && (
                   <span className="hidden text-cyan sm:inline">
                     {selectedModel || liveStatus?.active_model}
@@ -1736,7 +1736,7 @@ export default function ChatPage() {
               }`}
             >
               {isRosey ? <MoonStar className="h-3.5 w-3.5" /> : <Ghost className="h-3.5 w-3.5" />}
-              <span className="hidden font-alpine-display text-[11px] uppercase tracking-wider sm:inline">
+              <span className="hidden uppercase tracking-wider sm:inline">
                 {isRosey ? "Private" : "Temp"}
               </span>
             </button>
@@ -1772,9 +1772,7 @@ export default function ChatPage() {
               }`}
             >
               <FileText className="h-3.5 w-3.5" />
-              <span className="hidden font-alpine-display text-[11px] uppercase tracking-wider sm:inline">
-                Docs
-              </span>
+              <span className="hidden uppercase tracking-wider sm:inline">Docs</span>
               {documents.length > 0 && (
                 <span className="rounded-full bg-alpine/20 px-1.5 py-0.5 text-[10px] text-alpine">
                   {documents.length}
@@ -1796,7 +1794,7 @@ export default function ChatPage() {
               }`}
             >
               {isRosey ? <Sparkles className="h-3.5 w-3.5" /> : <BookOpen className="h-3.5 w-3.5" />}
-              <span className="hidden font-alpine-display text-[11px] uppercase tracking-wider sm:inline">
+              <span className="hidden uppercase tracking-wider sm:inline">
                 {isRosey ? "Memories" : "Context"}
               </span>
               {activeMemoryCount > 0 && (
@@ -1950,7 +1948,7 @@ export default function ChatPage() {
             <button
               type="button"
               onClick={() => scrollToBottom(true)}
-              className="mm-panel absolute bottom-4 right-5 z-10 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-alpine-display text-[11px] uppercase tracking-wider text-alpine hover:border-alpine/70"
+              className="mm-panel absolute bottom-4 right-5 z-10 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-wider text-alpine hover:border-alpine/70"
             >
               <ArrowDown className="h-3.5 w-3.5" />
               Latest
@@ -1974,7 +1972,7 @@ export default function ChatPage() {
             {/* Slash prompt autocomplete menu */}
             {slashMatches.length > 0 && (
               <div className="mm-panel absolute bottom-full left-0 right-0 z-20 mb-2 overflow-hidden rounded-xl p-1.5">
-                <div className="px-2.5 py-1 font-alpine-display text-[10px] uppercase tracking-wider text-muted">
+                <div className="px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-muted">
                   Slash Prompts (↑↓ Enter)
                 </div>
                 {slashMatches.map((item, idx) => (

@@ -106,7 +106,7 @@ export function ContextDrawer({
         {activeProject ? (
           <section className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="font-alpine-display text-[11px] uppercase tracking-[0.08em] text-muted">
+              <label className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
                 Project System Prompt
               </label>
               <button
@@ -134,7 +134,7 @@ export function ContextDrawer({
 
         <section className="space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="font-alpine-display text-[11px] uppercase tracking-[0.08em] text-muted">
+            <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
               Active Memories ({memories.filter((m) => m.enabled).length}/{memories.length})
             </h3>
           </div>

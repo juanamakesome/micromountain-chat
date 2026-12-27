@@ -684,7 +684,7 @@ export default function SettingsPage() {
                                   : "inline-block h-2.5 w-2.5 rounded-full bg-danger"
                             }
                           />
-                          <span className="font-alpine-display text-sm text-ink">{p.name}</span>
+                          <span className="text-base font-semibold text-ink">{p.name}</span>
                           <span
                             className={`font-mono text-[11px] uppercase tracking-wider ${
                               !p.enabled
