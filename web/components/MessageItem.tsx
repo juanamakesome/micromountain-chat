@@ -11,6 +11,7 @@ import {
   FileText,
   GitFork,
   Globe,
+  Palette,
   Pencil,
   RotateCcw,
   Scissors,
@@ -67,6 +68,7 @@ export const MessageItem = memo(function MessageItem({
   onFork,
   onOpenAttachmentInCanvas,
   onOpenMessageInCanvas,
+  onOpenImageInDesign,
   onRemoveImageBg,
 }: {
   message: Message;
@@ -83,6 +85,7 @@ export const MessageItem = memo(function MessageItem({
   onFork?: (messageId: string) => void;
   onOpenAttachmentInCanvas?: (attachmentId: string) => void;
   onOpenMessageInCanvas?: (content: string) => void;
+  onOpenImageInDesign?: (imageId: string, title?: string) => void;
   onRemoveImageBg?: (attachmentId: string) => void;
 }) {
   const { isRosey } = useTheme();
@@ -285,6 +288,19 @@ export const MessageItem = memo(function MessageItem({
               <div className="flex items-center justify-between border-b border-cab-edge bg-cab px-3.5 py-2 font-mono text-xs text-muted">
                 <span className="truncate">{lightbox.filename}</span>
                 <div className="ml-4 flex items-center gap-2">
+                  {onOpenImageInDesign && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenImageInDesign(lightbox.id, lightbox.filename);
+                        setLightbox(null);
+                      }}
+                      className="inline-flex items-center gap-1 rounded px-2 py-1 text-gold hover:bg-cab-hi"
+                    >
+                      <Palette className="h-3.5 w-3.5" />
+                      Edit in Design
+                    </button>
+                  )}
                   {onRemoveImageBg && (
                     <button
                       type="button"
@@ -475,7 +491,11 @@ export const MessageItem = memo(function MessageItem({
 
       <div className={`min-h-[1.25rem] ${streaming ? "mm-streaming" : ""}`}>
         {body ? (
-          <Markdown content={body} streaming={streaming} />
+          <Markdown
+            content={body}
+            streaming={streaming}
+            onOpenImageInDesign={!disabled ? onOpenImageInDesign : undefined}
+          />
         ) : streaming ? (
           isRosey ? (
             <span
@@ -505,6 +525,24 @@ export const MessageItem = memo(function MessageItem({
             )}
             <span>{copied ? "Copied" : "Copy"}</span>
           </button>
+
+          {(() => {
+            if (!body || disabled || !onOpenImageInDesign) return null;
+            const m = /!\[([^\]]*)\]\(\/api\/files\/([a-zA-Z0-9-]+)\)/.exec(body);
+            if (!m) return null;
+            const [, altText, imgId] = m;
+            return (
+              <button
+                type="button"
+                onClick={() => onOpenImageInDesign(imgId, altText || undefined)}
+                title="Open generated image in the visual Design Canvas"
+                className="inline-flex items-center gap-1 rounded px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-alpine hover:bg-cab"
+              >
+                <Palette className="h-3 w-3" />
+                <span>Edit in Design</span>
+              </button>
+            );
+          })()}
 
           {body && !disabled && onOpenMessageInCanvas && (
             <button

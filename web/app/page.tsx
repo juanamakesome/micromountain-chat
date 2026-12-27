@@ -650,6 +650,53 @@ export default function ChatPage() {
     }
   };
 
+  const handleOpenImageInDesign = async (imageId: string, caption?: string) => {
+    await flushPendingDocSave();
+    setError(null);
+    const title = (caption || "Image Design").trim().slice(0, 80) || "Image Design";
+    const scene = {
+      preset: "ig-square",
+      width: 1080,
+      height: 1080,
+      background: {
+        color: "#10211a",
+        gradient_to: null,
+        gradient_angle: 135,
+        image_id: null,
+        overlay_opacity: 0,
+      },
+      layers: [
+        {
+          id: "img-main",
+          type: "image",
+          x: 0,
+          y: 0,
+          w: 100,
+          h: 100,
+          image_id: imageId,
+          fit: "cover",
+          radius: 0,
+          shadow: false,
+          opacity: 1,
+        },
+      ],
+    };
+    try {
+      const created = await api.createDocument({
+        title,
+        kind: "design",
+        content: JSON.stringify(scene, null, 2),
+        conversation_id: temporaryMode ? null : activeConvId,
+        project_id: temporaryMode ? null : activeProjectId,
+      });
+      setActiveDoc(created);
+      setDocsOpen(true);
+      await refreshDocuments();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not open image in Design Canvas");
+    }
+  };
+
   const handleOpenMessageInCanvas = async (content: string) => {
     await flushPendingDocSave();
     setError(null);
@@ -1778,6 +1825,7 @@ export default function ChatPage() {
                     onFork={handleFork}
                     onOpenAttachmentInCanvas={handleOpenAttachmentInCanvas}
                     onOpenMessageInCanvas={handleOpenMessageInCanvas}
+                    onOpenImageInDesign={handleOpenImageInDesign}
                     onRemoveImageBg={(id) => handleRemoveImageBg(id, false)}
                   />
                 ))
@@ -2202,6 +2250,7 @@ export default function ChatPage() {
           setSelectedExcerpt(excerpt);
           setTimeout(() => textareaRef.current?.focus(), 0);
         }}
+        onOpenImageInDesign={handleOpenImageInDesign}
       />
 
       <ContextDrawer

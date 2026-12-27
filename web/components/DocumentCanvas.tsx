@@ -139,6 +139,7 @@ export function DocumentCanvas({
   onRestoreDoc,
   onRunAiPrompt,
   onSelectExcerpt,
+  onOpenImageInDesign,
 }: {
   open: boolean;
   onClose: () => void;
@@ -160,6 +161,7 @@ export function DocumentCanvas({
   onRestoreDoc: (doc: DocumentRecord) => void;
   onRunAiPrompt: (instruction: string, selection?: string) => void;
   onSelectExcerpt: (excerpt: string) => void;
+  onOpenImageInDesign?: (imageId: string, title?: string) => Promise<void> | void;
 }) {
   const { isRosey } = useTheme();
   const [viewMode, setViewMode] = useState<"edit" | "preview">("edit");
@@ -1008,6 +1010,28 @@ export function DocumentCanvas({
                       Preview
                     </button>
                   </div>
+
+                  {(() => {
+                    if (!onOpenImageInDesign) return null;
+                    const m = /!\[([^\]]*)\]\(\/api\/files\/([a-zA-Z0-9-]+)\)/.exec(
+                      activeDoc.content
+                    );
+                    if (!m) return null;
+                    const [, altText, imgId] = m;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenImageInDesign(imgId, altText || activeDoc.title)
+                        }
+                        title="Open this image in the visual Design Canvas"
+                        className="inline-flex items-center gap-1 rounded-md border border-gold/50 bg-gold/12 px-2 py-1 font-mono text-[11px] font-semibold text-gold hover:bg-gold/20"
+                      >
+                        <Palette className="h-3 w-3" />
+                        Open in Design
+                      </button>
+                    );
+                  })()}
 
                   {viewMode === "edit" && !aiEditing && (
                     <div className="flex flex-wrap items-center gap-0.5 border-l border-cab-edge/80 pl-2">
