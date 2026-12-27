@@ -181,3 +181,59 @@ export interface Conversation {
 export interface ConversationDetail extends Conversation {
   messages: Message[];
 }
+
+export type DocKind = "doc" | "sheet" | "design";
+export type ExportFormat = "docx" | "pdf" | "xlsx" | "csv" | "md" | "txt" | "json";
+
+export interface MediaStatus {
+  bg_remove_enabled: boolean;
+  bg_remove_mode: "sidecar" | "local_rembg" | "basic";
+  image_gen_enabled: boolean;
+  image_gen_base_url: string | null;
+  image_gen_model: string | null;
+  has_image_gen_api_key: boolean;
+}
+
+export interface ImageEngineTestResult {
+  ok: boolean;
+  latency_ms: number;
+  models: string[];
+  error: string | null;
+}
+
+export interface DocumentSummary {
+  id: string;
+  conversation_id: string | null;
+  project_id: string | null;
+  title: string;
+  kind: DocKind;
+  source_filename: string | null;
+  version: number;
+  word_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DocumentRecord {
+  id: string;
+  conversation_id: string | null;
+  project_id: string | null;
+  title: string;
+  kind: DocKind;
+  content: string;
+  source_filename: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DocumentVersion {
+  id: string;
+  document_id: string;
+  version: number;
+  title: string;
+  content: string;
+  author: "user" | "assistant" | "import" | "restore";
+  summary: string;
+  created_at: string;
+}

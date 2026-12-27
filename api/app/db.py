@@ -136,6 +136,42 @@ CREATE TABLE IF NOT EXISTS attachments (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_attachments_user ON attachments(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS documents (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+    project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+    title TEXT NOT NULL DEFAULT 'Untitled Document',
+    kind TEXT NOT NULL DEFAULT 'doc' CHECK (kind IN ('doc', 'sheet', 'design')),
+    content TEXT NOT NULL DEFAULT '',
+    source_filename TEXT,
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_documents_user ON documents(user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_documents_conv ON documents(conversation_id);
+
+CREATE TABLE IF NOT EXISTS document_versions (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    author TEXT NOT NULL DEFAULT 'user'
+        CHECK (author IN ('user', 'assistant', 'import', 'restore')),
+    summary TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_document_versions_doc
+    ON document_versions(document_id, version DESC);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 
@@ -206,6 +242,40 @@ async def _migrate_schema_if_needed(db: aiosqlite.Connection) -> None:
     conv_cols = {row[1] for row in await conv_cur.fetchall()}
     if conv_cols and "color" not in conv_cols:
         await db.execute("ALTER TABLE conversations ADD COLUMN color TEXT")
+
+    doc_sql_cur = await db.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'documents'"
+    )
+    doc_sql_row = await doc_sql_cur.fetchone()
+    if doc_sql_row and doc_sql_row[0] and "'design'" not in doc_sql_row[0]:
+        await db.execute("PRAGMA foreign_keys = OFF")
+        await db.executescript(
+            """
+            CREATE TABLE documents_new (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+                project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+                title TEXT NOT NULL DEFAULT 'Untitled Document',
+                kind TEXT NOT NULL DEFAULT 'doc' CHECK (kind IN ('doc', 'sheet', 'design')),
+                content TEXT NOT NULL DEFAULT '',
+                source_filename TEXT,
+                version INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            INSERT INTO documents_new
+            SELECT id, user_id, conversation_id, project_id, title, kind,
+                   content, source_filename, version, created_at, updated_at
+            FROM documents;
+            DROP TABLE documents;
+            ALTER TABLE documents_new RENAME TO documents;
+            CREATE INDEX IF NOT EXISTS idx_documents_user
+                ON documents(user_id, updated_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_documents_conv ON documents(conversation_id);
+            """
+        )
+        await db.execute("PRAGMA foreign_keys = ON")
 
 
 async def _maybe_seed_default_provider(db: aiosqlite.Connection) -> None:

@@ -8,6 +8,7 @@ services:
     environment:
       - DATABASE_PATH=/data/chat.db
       - UPLOADS_DIR=/data/uploads
+      - MEDIA_SERVICE_URL=http://media:8002
     volumes:
       - ./data:/data
     restart: unless-stopped
@@ -16,6 +17,21 @@ services:
         limits:
           cpus: "2.0"
           memory: "512M"
+
+  media:
+    build:
+      context: ./media
+    container_name: micromountain-chat-media
+    environment:
+      - REMBG_MODEL=${REMBG_MODEL:-u2netp}
+    volumes:
+      - ./data/models:/models
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: "1536M"
 
   web:
     build:

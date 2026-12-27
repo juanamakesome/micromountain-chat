@@ -22,6 +22,7 @@ import {
   Paperclip,
   Pencil,
   Plus,
+  Scissors,
   Search,
   Send,
   Settings,
@@ -39,16 +40,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ContextDrawer } from "@/components/ContextDrawer";
+import { DocumentCanvas } from "@/components/DocumentCanvas";
 import { MessageItem } from "@/components/MessageItem";
 import { RoseyHeroDoodles } from "@/components/RoseyDoodles";
 import { useTheme } from "@/components/ThemeProvider";
 import { api, ApiError, streamChat } from "@/lib/api";
+import { createDefaultDesignScene } from "@/lib/design";
 import { resolveSessionColor, SESSION_COLORS } from "@/lib/sessionColors";
 import type {
   Attachment,
   AuthStatus,
   Conversation,
   ConversationColor,
+  DocKind,
+  DocumentRecord,
+  DocumentSummary,
+  MediaStatus,
   Memory,
   Message,
   Project,
@@ -126,6 +133,7 @@ export default function ChatPage() {
   const [booting, setBooting] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [contextOpen, setContextOpen] = useState(false);
+  const [docsOpen, setDocsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
 
@@ -134,6 +142,14 @@ export default function ChatPage() {
   const [memories, setMemories] = useState<Memory[]>([]);
   const [customPrompts, setCustomPrompts] = useState<SlashPrompt[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [documents, setDocuments] = useState<DocumentSummary[]>([]);
+  const [activeDoc, setActiveDoc] = useState<DocumentRecord | null>(null);
+  const [aiEditingDoc, setAiEditingDoc] = useState(false);
+  const [selectedExcerpt, setSelectedExcerpt] = useState<string | null>(null);
+  const [docIsolated, setDocIsolated] = useState(false);
+  const [docUndoStack, setDocUndoStack] = useState<{ title: string; content: string }[]>([]);
+  const [docRedoStack, setDocRedoStack] = useState<{ title: string; content: string }[]>([]);
+  const [mediaStatus, setMediaStatus] = useState<MediaStatus | null>(null);
 
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
@@ -156,6 +172,8 @@ export default function ChatPage() {
   const [uploading, setUploading] = useState(false);
   const [webSearch, setWebSearch] = useState(false);
   const [streaming, setStreaming] = useState(false);
+  const [liveThinkingActive, setLiveThinkingActive] = useState(false);
+  const [toolStatusLabel, setToolStatusLabel] = useState("");
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [trimmedNotice, setTrimmedNotice] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
@@ -165,6 +183,9 @@ export default function ChatPage() {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef(true);
+  const docSaveTimerRef = useRef<number | null>(null);
+  const pendingDocSaveRef = useRef<{ id: string; title: string; content: string } | null>(null);
+  const lastUndoPushRef = useRef<number>(0);
 
   // Close sidebar by default on small viewports
   useEffect(() => {
@@ -241,6 +262,37 @@ export default function ChatPage() {
     [activeProjectId]
   );
 
+  const refreshDocuments = useCallback(async () => {
+    const list = await api.listDocuments();
+    setDocuments(list);
+  }, []);
+
+  const flushPendingDocSave = useCallback(async () => {
+    if (docSaveTimerRef.current !== null) {
+      window.clearTimeout(docSaveTimerRef.current);
+      docSaveTimerRef.current = null;
+    }
+    const pending = pendingDocSaveRef.current;
+    if (!pending) return;
+    pendingDocSaveRef.current = null;
+    try {
+      const updated = await api.updateDocument(pending.id, {
+        title: pending.title,
+        content: pending.content,
+        save_version: false,
+      });
+      setDocuments((prev) =>
+        prev.map((d) =>
+          d.id === updated.id
+            ? { ...d, title: updated.title, version: updated.version, updated_at: updated.updated_at }
+            : d
+        )
+      );
+    } catch {
+      // ignore background auto-save failure
+    }
+  }, []);
+
   useEffect(() => {
     (async () => {
       try {
@@ -253,18 +305,23 @@ export default function ChatPage() {
         setAuth(status);
         setUserTheme(status.user?.theme);
 
-        const [provList, projList, convList, memList, promptList] = await Promise.all([
-          api.listProviders(true),
-          api.listProjects(),
-          api.listConversations(),
-          api.listMemories(),
-          api.listPrompts().catch(() => []),
-        ]);
+        const [provList, projList, convList, memList, promptList, docList, mStatus] =
+          await Promise.all([
+            api.listProviders(true),
+            api.listProjects(),
+            api.listConversations(),
+            api.listMemories(),
+            api.listPrompts().catch(() => []),
+            api.listDocuments().catch(() => []),
+            api.mediaStatus().catch(() => null),
+          ]);
         setProviders(provList);
         setProjects(projList);
         setConversations(convList);
         setMemories(memList);
         setCustomPrompts(promptList);
+        setDocuments(docList);
+        setMediaStatus(mStatus);
 
         const preferred =
           provList.find((p) => p.enabled && p.status?.online) ||
@@ -493,12 +550,232 @@ export default function ChatPage() {
     }
   };
 
+  const handleSelectDoc = async (docId: string | null) => {
+    await flushPendingDocSave();
+    setDocUndoStack([]);
+    setDocRedoStack([]);
+    if (!docId) {
+      setActiveDoc(null);
+      setDocIsolated(false);
+      return;
+    }
+    try {
+      const doc = await api.getDocument(docId);
+      setActiveDoc(doc);
+      setDocsOpen(true);
+      // Isolate context if opening a doc created in a different conversation
+      setDocIsolated(Boolean(messages.length > 0 && doc.conversation_id !== activeConvId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not open document");
+    }
+  };
+
+  const handleCreateDoc = async (kind: DocKind) => {
+    await flushPendingDocSave();
+    setDocUndoStack([]);
+    setDocRedoStack([]);
+    try {
+      const defaultTitle =
+        kind === "sheet"
+          ? "Untitled Spreadsheet"
+          : kind === "design"
+            ? "Untitled Design"
+            : "Untitled Document";
+      const defaultContent =
+        kind === "sheet"
+          ? "Column A,Column B,Column C\n,,\n,,"
+          : kind === "design"
+            ? JSON.stringify(createDefaultDesignScene("new-drop"), null, 2)
+            : "";
+      const created = await api.createDocument({
+        title: defaultTitle,
+        kind,
+        content: defaultContent,
+        conversation_id: temporaryMode ? null : activeConvId,
+        project_id: temporaryMode ? null : activeProjectId,
+      });
+      setActiveDoc(created);
+      setDocsOpen(true);
+      // Auto-isolate brand-new canvases created mid-conversation so earlier designs don't bleed in
+      if (messages.length > 0) setDocIsolated(true);
+      await refreshDocuments();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create document");
+    }
+  };
+
+  const handleRemoveImageBg = async (attachmentId: string, replacePending = false) => {
+    setError(null);
+    setUploading(true);
+    try {
+      const cutout = await api.removeBackground(attachmentId);
+      if (replacePending) {
+        setPendingAttachments((prev) =>
+          prev.map((a) => (a.id === attachmentId ? cutout : a))
+        );
+      } else {
+        setPendingAttachments((prev) => [...prev, cutout]);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Background removal failed");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleImportDocFile = async (file: File) => {
+    await flushPendingDocSave();
+    const created = await api.importDocument(file, {
+      conversationId: temporaryMode ? null : activeConvId,
+      projectId: temporaryMode ? null : activeProjectId,
+    });
+    setActiveDoc(created);
+    setDocsOpen(true);
+    await refreshDocuments();
+  };
+
+  const handleOpenAttachmentInCanvas = async (attachmentId: string) => {
+    await flushPendingDocSave();
+    setError(null);
+    try {
+      const created = await api.createDocumentFromAttachment(attachmentId, {
+        conversationId: temporaryMode ? null : activeConvId,
+        projectId: temporaryMode ? null : activeProjectId,
+      });
+      setActiveDoc(created);
+      setDocsOpen(true);
+      await refreshDocuments();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not open file in Document Canvas");
+    }
+  };
+
+  const handleOpenMessageInCanvas = async (content: string) => {
+    await flushPendingDocSave();
+    setError(null);
+    const firstLine = content
+      .split("\n")
+      .map((l) => l.replace(/^#+\s*/, "").trim())
+      .find(Boolean);
+    const title = (firstLine || "Draft Document").slice(0, 80);
+    try {
+      const created = await api.createDocument({
+        title,
+        kind: "doc",
+        content,
+        conversation_id: temporaryMode ? null : activeConvId,
+        project_id: temporaryMode ? null : activeProjectId,
+      });
+      setActiveDoc(created);
+      setDocsOpen(true);
+      await refreshDocuments();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not open message as document");
+    }
+  };
+
+  const handleDocChange = (patch: { title?: string; content?: string }) => {
+    if (!activeDoc) return;
+    const now = Date.now();
+    if (now - lastUndoPushRef.current > 650) {
+      lastUndoPushRef.current = now;
+      const snap = { title: activeDoc.title, content: activeDoc.content };
+      setDocUndoStack((u) => [...u.slice(-39), snap]);
+      setDocRedoStack([]);
+    }
+    setActiveDoc((prev) => {
+      if (!prev) return prev;
+      const next = {
+        ...prev,
+        title: patch.title !== undefined ? patch.title : prev.title,
+        content: patch.content !== undefined ? patch.content : prev.content,
+      };
+      pendingDocSaveRef.current = { id: next.id, title: next.title, content: next.content };
+      if (docSaveTimerRef.current !== null) {
+        window.clearTimeout(docSaveTimerRef.current);
+      }
+      docSaveTimerRef.current = window.setTimeout(() => {
+        flushPendingDocSave().catch(() => {});
+      }, 900);
+      return next;
+    });
+  };
+
+  const handleDocUndo = () => {
+    if (!activeDoc || docUndoStack.length === 0) return;
+    const prevSnap = docUndoStack[docUndoStack.length - 1];
+    const curSnap = { title: activeDoc.title, content: activeDoc.content };
+    setDocUndoStack((u) => u.slice(0, -1));
+    setDocRedoStack((r) => [...r.slice(-39), curSnap]);
+    lastUndoPushRef.current = 0;
+    const next = { ...activeDoc, title: prevSnap.title, content: prevSnap.content };
+    setActiveDoc(next);
+    pendingDocSaveRef.current = { id: next.id, title: next.title, content: next.content };
+    if (docSaveTimerRef.current !== null) window.clearTimeout(docSaveTimerRef.current);
+    docSaveTimerRef.current = window.setTimeout(() => {
+      flushPendingDocSave().catch(() => {});
+    }, 500);
+  };
+
+  const handleDocRedo = () => {
+    if (!activeDoc || docRedoStack.length === 0) return;
+    const nextSnap = docRedoStack[docRedoStack.length - 1];
+    const curSnap = { title: activeDoc.title, content: activeDoc.content };
+    setDocRedoStack((r) => r.slice(0, -1));
+    setDocUndoStack((u) => [...u.slice(-39), curSnap]);
+    lastUndoPushRef.current = 0;
+    const next = { ...activeDoc, title: nextSnap.title, content: nextSnap.content };
+    setActiveDoc(next);
+    pendingDocSaveRef.current = { id: next.id, title: next.title, content: next.content };
+    if (docSaveTimerRef.current !== null) window.clearTimeout(docSaveTimerRef.current);
+    docSaveTimerRef.current = window.setTimeout(() => {
+      flushPendingDocSave().catch(() => {});
+    }, 500);
+  };
+
+  const handleSaveDocSnapshot = async () => {
+    if (!activeDoc) return;
+    if (docSaveTimerRef.current !== null) {
+      window.clearTimeout(docSaveTimerRef.current);
+      docSaveTimerRef.current = null;
+    }
+    pendingDocSaveRef.current = null;
+    try {
+      const updated = await api.updateDocument(activeDoc.id, {
+        title: activeDoc.title.trim() || "Untitled Document",
+        content: activeDoc.content,
+        save_version: true,
+        summary: "Saved snapshot",
+      });
+      setActiveDoc(updated);
+      await refreshDocuments();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save document");
+    }
+  };
+
+  const handleDeleteDoc = async (docId: string) => {
+    if (pendingDocSaveRef.current?.id === docId) {
+      pendingDocSaveRef.current = null;
+      if (docSaveTimerRef.current !== null) {
+        window.clearTimeout(docSaveTimerRef.current);
+        docSaveTimerRef.current = null;
+      }
+    }
+    await api.deleteDocument(docId);
+    if (activeDoc?.id === docId) {
+      setActiveDoc(null);
+    }
+    await refreshDocuments();
+  };
+
   const sendMessage = async (
     text: string,
     opts?: {
       attachments?: Attachment[];
       overrideHistory?: Message[];
       convIdOverride?: string | null;
+      documentSelectionOverride?: string | null;
     }
   ) => {
     const trimmed = text.trim();
@@ -512,11 +789,22 @@ export default function ChatPage() {
       return;
     }
 
+    await flushPendingDocSave();
     setError(null);
     const attachmentsToSend = opts?.attachments ?? [];
     const baseMessages = opts?.overrideHistory ?? messages;
     const targetConvId =
       opts?.convIdOverride !== undefined ? opts.convIdOverride : activeConvId;
+    const activeDocId = docsOpen && activeDoc ? activeDoc.id : null;
+    const preAiDocSnap =
+      docsOpen && activeDoc
+        ? { id: activeDoc.id, title: activeDoc.title, content: activeDoc.content }
+        : null;
+    const docSelectionToSend =
+      opts?.documentSelectionOverride !== undefined
+        ? opts.documentSelectionOverride
+        : selectedExcerpt;
+    if (selectedExcerpt) setSelectedExcerpt(null);
 
     const tempUserId = `user-${Date.now()}`;
     const tempAsstId = `asst-${Date.now()}`;
@@ -548,6 +836,11 @@ export default function ChatPage() {
     const controller = new AbortController();
     abortRef.current = controller;
     setStreaming(true);
+    setLiveThinkingActive(false);
+    setToolStatusLabel("");
+    // One-shot Web Search toggle: capture for this turn and auto-reset immediately
+    const forceWebSearch = webSearch;
+    if (webSearch) setWebSearch(false);
 
     const thinkingParam =
       thinkingMode === "on" ? true : thinkingMode === "off" ? false : null;
@@ -555,6 +848,9 @@ export default function ChatPage() {
     // Coalesce bursty SSE tokens into ~20fps flushes (keeps browser silky & zero re-parse lag)
     let bufferedContent = "";
     let bufferedThinking = "";
+    let bufferedDocContent = "";
+    let docStreamStarted = false;
+    let docDeltaReceived = false;
     let flushTimer: number | null = null;
 
     const flushBuffers = () => {
@@ -562,22 +858,33 @@ export default function ChatPage() {
         window.clearTimeout(flushTimer);
         flushTimer = null;
       }
-      if (!bufferedContent && !bufferedThinking) return;
+      if (!bufferedContent && !bufferedThinking && !bufferedDocContent) return;
       const contentDelta = bufferedContent;
       const thinkingDelta = bufferedThinking;
+      const docDelta = bufferedDocContent;
       bufferedContent = "";
       bufferedThinking = "";
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === tempAsstId
-            ? {
-                ...m,
-                content: contentDelta ? m.content + contentDelta : m.content,
-                thinking: thinkingDelta ? (m.thinking || "") + thinkingDelta : m.thinking,
-              }
-            : m
-        )
-      );
+      bufferedDocContent = "";
+      if (contentDelta || thinkingDelta) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === tempAsstId
+              ? {
+                  ...m,
+                  content: contentDelta ? m.content + contentDelta : m.content,
+                  thinking: thinkingDelta ? (m.thinking || "") + thinkingDelta : m.thinking,
+                }
+              : m
+          )
+        );
+      }
+      if (docDelta) {
+        const firstChunk = !docDeltaReceived;
+        docDeltaReceived = true;
+        setActiveDoc((prev) =>
+          prev ? { ...prev, content: firstChunk ? docDelta : prev.content + docDelta } : prev
+        );
+      }
     };
 
     const scheduleFlush = () => {
@@ -597,10 +904,13 @@ export default function ChatPage() {
           provider_id: selectedProviderId,
           model: selectedModel || undefined,
           attachment_ids: attachmentsToSend.map((a) => a.id),
-          web_search: webSearch,
+          web_search: forceWebSearch,
           temperature,
           thinking: thinkingParam,
           temporary: temporaryMode,
+          document_id: activeDocId,
+          document_selection: activeDocId ? docSelectionToSend : null,
+          document_isolated: Boolean(activeDocId && docIsolated),
           history: temporaryMode
             ? baseMessages
                 .filter((m) => m.role === "user" || m.role === "assistant")
@@ -635,9 +945,76 @@ export default function ChatPage() {
             bufferedThinking += chunk;
             scheduleFlush();
           },
+          onThinkingStatus: (active) => {
+            setLiveThinkingActive(active);
+          },
+          onToolStatus: (st) => {
+            setToolStatusLabel(st.label || "");
+          },
           onToken: (chunk) => {
             bufferedContent += chunk;
             scheduleFlush();
+          },
+          onDocStart: (docEv) => {
+            docStreamStarted = true;
+            docDeltaReceived = false;
+            bufferedDocContent = "";
+            setAiEditingDoc(true);
+            setDocsOpen(true);
+            if (docEv.document_id) {
+              setActiveDoc((prev) =>
+                prev && prev.id === docEv.document_id
+                  ? { ...prev, title: docEv.title || prev.title }
+                  : prev
+              );
+            }
+          },
+          onDocDelta: (delta) => {
+            if (!docStreamStarted) return;
+            bufferedDocContent += delta.text;
+            scheduleFlush();
+          },
+          onDocDone: (docEv) => {
+            bufferedDocContent = "";
+            docStreamStarted = false;
+            docDeltaReceived = false;
+            setAiEditingDoc(false);
+            setDocsOpen(true);
+            if (preAiDocSnap && preAiDocSnap.id === docEv.document_id) {
+              setDocUndoStack((u) => [
+                ...u.slice(-39),
+                { title: preAiDocSnap.title, content: preAiDocSnap.content },
+              ]);
+              setDocRedoStack([]);
+            } else {
+              setDocUndoStack([]);
+              setDocRedoStack([]);
+            }
+            setActiveDoc((prev) => {
+              if (prev && prev.id === docEv.document_id) {
+                return {
+                  ...prev,
+                  title: docEv.title,
+                  kind: docEv.kind || prev.kind,
+                  content: docEv.content,
+                  version: docEv.version,
+                  updated_at: docEv.updated_at,
+                };
+              }
+              return {
+                id: docEv.document_id,
+                conversation_id: targetConvId,
+                project_id: activeProjectId,
+                title: docEv.title,
+                kind: docEv.kind || "doc",
+                content: docEv.content,
+                source_filename: null,
+                version: docEv.version,
+                created_at: docEv.updated_at,
+                updated_at: docEv.updated_at,
+              };
+            });
+            refreshDocuments().catch(() => {});
           },
           onDone: (done) => {
             flushBuffers();
@@ -671,6 +1048,9 @@ export default function ChatPage() {
     } finally {
       flushBuffers();
       setStreaming(false);
+      setLiveThinkingActive(false);
+      setToolStatusLabel("");
+      setAiEditingDoc(false);
       abortRef.current = null;
     }
   };
@@ -1221,6 +1601,29 @@ export default function ChatPage() {
 
             <button
               type="button"
+              onClick={() => setDocsOpen((v) => !v)}
+              title="Open side-by-side Document & Spreadsheet Canvas"
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono text-xs transition ${
+                isRosey
+                  ? docsOpen
+                    ? "border-[#78c9aa] bg-[#dff5ec] text-[#227a5f]"
+                    : "border-[#cde9de] bg-[#effaf5] text-[#2a8a6e] hover:bg-[#dff4eb]"
+                  : docsOpen
+                    ? "border-alpine/60 bg-alpine/15 text-alpine"
+                    : "border-cab-edge bg-lcd text-muted hover:text-ink"
+              }`}
+            >
+              <FileText className="h-3.5 w-3.5" />
+              <span className="hidden uppercase tracking-wider sm:inline">Docs</span>
+              {documents.length > 0 && (
+                <span className="rounded-full bg-alpine/20 px-1.5 py-0.5 text-[10px] text-alpine">
+                  {documents.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setContextOpen((v) => !v)}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono text-xs transition ${
                 isRosey
@@ -1357,10 +1760,25 @@ export default function ChatPage() {
                     streaming={streaming && idx === messages.length - 1 && msg.role === "assistant"}
                     isLastAssistant={idx === lastAsstIdx}
                     canBranch={!temporaryMode && Boolean(activeConvId)}
+                    canInspectThinking={isAdmin}
+                    thinkingActive={
+                      liveThinkingActive &&
+                      streaming &&
+                      idx === messages.length - 1 &&
+                      msg.role === "assistant"
+                    }
+                    toolStatusLabel={
+                      streaming && idx === messages.length - 1 && msg.role === "assistant"
+                        ? toolStatusLabel
+                        : ""
+                    }
                     disabled={streaming}
                     onEditResend={handleEditResend}
                     onRegenerate={handleRegenerate}
                     onFork={handleFork}
+                    onOpenAttachmentInCanvas={handleOpenAttachmentInCanvas}
+                    onOpenMessageInCanvas={handleOpenMessageInCanvas}
+                    onRemoveImageBg={(id) => handleRemoveImageBg(id, false)}
                   />
                 ))
               )}
@@ -1492,6 +1910,56 @@ export default function ChatPage() {
                 handleFileFiles(e.dataTransfer.files);
               }}
             >
+              {docsOpen && activeDoc && (
+                <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${
+                      isRosey
+                        ? "border-[#78c9aa] bg-[#effaf5] text-[#227a5f]"
+                        : "border-alpine/40 bg-alpine/10 text-alpine"
+                    }`}
+                  >
+                    <FileText className="h-3 w-3" />
+                    <span className="max-w-[200px] truncate">
+                      Co-editing: {activeDoc.title}
+                    </span>
+                  </span>
+                  {messages.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setDocIsolated((v) => !v)}
+                      title={
+                        docIsolated
+                          ? "Only this canvas + your next message are sent (ignores older chat turns). Click to include full chat history."
+                          : "Sending full chat history + this canvas. Click to focus strictly on this canvas only."
+                      }
+                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] transition ${
+                        docIsolated
+                          ? "border-cyan/50 bg-cyan/12 text-cyan hover:bg-cyan/20"
+                          : "border-cab-edge bg-lcd text-muted hover:text-ink"
+                      }`}
+                    >
+                      {docIsolated ? "This canvas only" : "Full chat history"}
+                    </button>
+                  )}
+                  {selectedExcerpt && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan/50 bg-cyan/10 px-2.5 py-0.5 font-mono text-[11px] text-cyan">
+                      <span className="max-w-[220px] truncate">
+                        Selection: &ldquo;{selectedExcerpt}&rdquo;
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedExcerpt(null)}
+                        title="Clear selected excerpt"
+                        className="hover:text-ink"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  )}
+                </div>
+              )}
+
               {pendingAttachments.length > 0 && (
                 <div className="mb-2 flex flex-wrap gap-2">
                   {pendingAttachments.map((att) => (
@@ -1510,6 +1978,30 @@ export default function ChatPage() {
                         <FileText className="h-3.5 w-3.5 text-alpine" />
                       )}
                       <span className="max-w-[160px] truncate">{att.filename}</span>
+                      {att.is_image ? (
+                        <button
+                          type="button"
+                          disabled={uploading}
+                          title="Remove background (transparent cutout)"
+                          onClick={() => handleRemoveImageBg(att.id, true)}
+                          className="inline-flex items-center gap-0.5 rounded border border-alpine/40 bg-alpine/10 px-1 py-0.5 text-[10px] text-alpine hover:bg-alpine/20 disabled:opacity-40"
+                        >
+                          <Scissors className="h-2.5 w-2.5" />
+                          Cutout
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          title="Open in Document Canvas"
+                          onClick={() => {
+                            setPendingAttachments((prev) => prev.filter((a) => a.id !== att.id));
+                            handleOpenAttachmentInCanvas(att.id);
+                          }}
+                          className="rounded border border-alpine/40 bg-alpine/10 px-1 py-0.5 text-[10px] text-alpine hover:bg-alpine/20"
+                        >
+                          Edit
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() =>
@@ -1589,6 +2081,7 @@ export default function ChatPage() {
                     <button
                       type="button"
                       onClick={() => setWebSearch((v) => !v)}
+                      title="Force web search for this message (resets automatically after sending — assistant can also search on its own)"
                       className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-mono text-[11px] uppercase tracking-wider transition ${
                         isRosey
                           ? webSearch
@@ -1677,6 +2170,40 @@ export default function ChatPage() {
         </div>
       </main>
 
+      <DocumentCanvas
+        open={docsOpen}
+        onClose={() => {
+          flushPendingDocSave().catch(() => {});
+          setDocsOpen(false);
+        }}
+        documents={documents}
+        activeDoc={activeDoc}
+        aiEditing={aiEditingDoc}
+        streaming={streaming}
+        imageGenEnabled={Boolean(mediaStatus?.image_gen_enabled)}
+        canUndo={docUndoStack.length > 0}
+        canRedo={docRedoStack.length > 0}
+        onUndo={handleDocUndo}
+        onRedo={handleDocRedo}
+        onSelectDoc={handleSelectDoc}
+        onCreateDoc={handleCreateDoc}
+        onImportFile={handleImportDocFile}
+        onDocChange={handleDocChange}
+        onSaveSnapshot={handleSaveDocSnapshot}
+        onDeleteDoc={handleDeleteDoc}
+        onRestoreDoc={(restored) => {
+          setActiveDoc(restored);
+          refreshDocuments().catch(() => {});
+        }}
+        onRunAiPrompt={(instruction, selection) => {
+          sendMessage(instruction, { documentSelectionOverride: selection || null });
+        }}
+        onSelectExcerpt={(excerpt) => {
+          setSelectedExcerpt(excerpt);
+          setTimeout(() => textareaRef.current?.focus(), 0);
+        }}
+      />
+
       <ContextDrawer
         open={contextOpen}
         onClose={() => setContextOpen(false)}
@@ -1698,6 +2225,7 @@ export default function ChatPage() {
         onNewChat={() => startNewChat(false)}
         onToggleTemp={() => startNewChat(!temporaryMode)}
         onExport={handleExport}
+        onOpenDocs={() => setDocsOpen(true)}
         onOpenSettings={() => router.push("/settings")}
       />
     </div>

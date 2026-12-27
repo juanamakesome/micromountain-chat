@@ -89,7 +89,7 @@ def _row_to_conversation(row: aiosqlite.Row) -> ConversationOut:
     )
 
 
-def _row_to_message(row: aiosqlite.Row) -> MessageOut:
+def _row_to_message(row: aiosqlite.Row, *, include_thinking: bool = True) -> MessageOut:
     sources = json.loads(row["sources_json"]) if row["sources_json"] else []
     attachments = json.loads(row["attachments_json"]) if row["attachments_json"] else []
     stats = json.loads(row["stats_json"]) if row["stats_json"] else None
@@ -97,7 +97,7 @@ def _row_to_message(row: aiosqlite.Row) -> MessageOut:
         id=row["id"],
         role=row["role"],
         content=row["content"],
-        thinking=row["thinking"],
+        thinking=row["thinking"] if include_thinking else None,
         sources=sources,
         attachments=attachments,
         stats=stats,
@@ -222,7 +222,9 @@ async def get_conversation(
         "SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC",
         (conversation_id,),
     )
-    messages = [_row_to_message(r) for r in await msg_cursor.fetchall()]
+    messages = [
+        _row_to_message(r, include_thinking=user.is_admin) for r in await msg_cursor.fetchall()
+    ]
     base = _row_to_conversation(conv)
     return ConversationDetailOut(**base.model_dump(), messages=messages)
 

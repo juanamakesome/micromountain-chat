@@ -14,6 +14,12 @@ from pydantic import BaseModel
 from app.auth import UserOut, get_current_user
 from app.config import settings
 from app.db import get_db, utc_now
+from app.doc_convert import (
+    DOCX_MIME,
+    XLSX_MIME,
+    parse_docx_to_markdown,
+    parse_xlsx_to_markdown,
+)
 
 router = APIRouter(prefix="/api/files", tags=["files"])
 
@@ -85,6 +91,20 @@ def _extract_text(filename: str, content_type: str, data: bytes) -> str | None:
             parts = [page.extract_text() or "" for page in reader.pages]
             text = "\n\n".join(p.strip() for p in parts if p.strip()).strip()
             return text[:MAX_EXTRACTED_CHARS] if text else None
+        except Exception:
+            return None
+
+    if content_type == DOCX_MIME or ext == ".docx":
+        try:
+            text = parse_docx_to_markdown(data, max_chars=MAX_EXTRACTED_CHARS)
+            return text if text else None
+        except Exception:
+            return None
+
+    if content_type == XLSX_MIME or ext == ".xlsx":
+        try:
+            text = parse_xlsx_to_markdown(data, max_chars=MAX_EXTRACTED_CHARS)
+            return text if text else None
         except Exception:
             return None
 

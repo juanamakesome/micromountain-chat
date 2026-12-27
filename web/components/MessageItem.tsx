@@ -13,7 +13,9 @@ import {
   Globe,
   Pencil,
   RotateCcw,
+  Scissors,
   Shell,
+  Sparkles,
   WandSparkles,
   X,
 } from "lucide-react";
@@ -56,20 +58,32 @@ export const MessageItem = memo(function MessageItem({
   streaming = false,
   isLastAssistant = false,
   canBranch = false,
+  canInspectThinking = false,
+  thinkingActive = false,
+  toolStatusLabel = "",
   disabled = false,
   onEditResend,
   onRegenerate,
   onFork,
+  onOpenAttachmentInCanvas,
+  onOpenMessageInCanvas,
+  onRemoveImageBg,
 }: {
   message: Message;
   assistantName?: string;
   streaming?: boolean;
   isLastAssistant?: boolean;
   canBranch?: boolean;
+  canInspectThinking?: boolean;
+  thinkingActive?: boolean;
+  toolStatusLabel?: string;
   disabled?: boolean;
   onEditResend?: (messageId: string, newContent: string) => void;
   onRegenerate?: (messageId: string) => void;
   onFork?: (messageId: string) => void;
+  onOpenAttachmentInCanvas?: (attachmentId: string) => void;
+  onOpenMessageInCanvas?: (content: string) => void;
+  onRemoveImageBg?: (attachmentId: string) => void;
 }) {
   const { isRosey } = useTheme();
   const [showThinking, setShowThinking] = useState(false);
@@ -77,7 +91,11 @@ export const MessageItem = memo(function MessageItem({
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(message.content);
-  const [lightbox, setLightbox] = useState<{ url: string; filename: string } | null>(null);
+  const [lightbox, setLightbox] = useState<{
+    id: string;
+    url: string;
+    filename: string;
+  } | null>(null);
   const [liveThinkSec, setLiveThinkSec] = useState<number>(0);
 
   const isUser = message.role === "user";
@@ -85,7 +103,8 @@ export const MessageItem = memo(function MessageItem({
     ? { thinking: "", body: message.content }
     : extractThinking(message.content, message.thinking);
 
-  const isThinkingLive = streaming && Boolean(thinking) && !body;
+  const isThinkingLive =
+    streaming && !body && (Boolean(thinking) || Boolean(thinkingActive));
 
   useEffect(() => {
     if (!isThinkingLive) return;
@@ -140,7 +159,11 @@ export const MessageItem = memo(function MessageItem({
                     key={att.id}
                     type="button"
                     onClick={() =>
-                      setLightbox({ url: `/api/files/${att.id}`, filename: att.filename })
+                      setLightbox({
+                        id: att.id,
+                        url: `/api/files/${att.id}`,
+                        filename: att.filename,
+                      })
                     }
                     className="rosey-card-btn block overflow-hidden rounded-xl border border-cab-edge transition hover:border-alpine/70"
                   >
@@ -152,16 +175,31 @@ export const MessageItem = memo(function MessageItem({
                     />
                   </button>
                 ) : (
-                  <a
+                  <div
                     key={att.id}
-                    href={`/api/files/${att.id}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-md border border-cab-edge bg-lcd px-2.5 py-1 font-mono text-xs text-ink/90 hover:border-alpine/60"
+                    className="inline-flex items-center gap-1 rounded-md border border-cab-edge bg-lcd px-2 py-1 font-mono text-xs text-ink/90"
                   >
-                    <FileText className="h-3.5 w-3.5 text-alpine" />
-                    <span className="max-w-[200px] truncate">{att.filename}</span>
-                  </a>
+                    <a
+                      href={`/api/files/${att.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 hover:text-alpine"
+                    >
+                      <FileText className="h-3.5 w-3.5 text-alpine" />
+                      <span className="max-w-[180px] truncate">{att.filename}</span>
+                    </a>
+                    {onOpenAttachmentInCanvas && !disabled && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenAttachmentInCanvas(att.id)}
+                        title="Open in Document Canvas to edit"
+                        className="ml-1 inline-flex items-center gap-0.5 rounded border border-alpine/40 bg-alpine/10 px-1.5 py-0.5 text-[10px] font-semibold text-alpine hover:bg-alpine/20"
+                      >
+                        <Pencil className="h-2.5 w-2.5" />
+                        Edit
+                      </button>
+                    )}
+                  </div>
                 )
               )}
             </div>
@@ -247,6 +285,19 @@ export const MessageItem = memo(function MessageItem({
               <div className="flex items-center justify-between border-b border-cab-edge bg-cab px-3.5 py-2 font-mono text-xs text-muted">
                 <span className="truncate">{lightbox.filename}</span>
                 <div className="ml-4 flex items-center gap-2">
+                  {onRemoveImageBg && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onRemoveImageBg(lightbox.id);
+                        setLightbox(null);
+                      }}
+                      className="inline-flex items-center gap-1 rounded px-2 py-1 text-alpine hover:bg-cab-hi"
+                    >
+                      <Scissors className="h-3.5 w-3.5" />
+                      Remove BG
+                    </button>
+                  )}
                   <a
                     href={lightbox.url}
                     download={lightbox.filename}
@@ -359,7 +410,7 @@ export const MessageItem = memo(function MessageItem({
         </div>
       )}
 
-      {thinking && (
+      {canInspectThinking && thinking ? (
         <div
           className={
             isRosey
@@ -391,6 +442,34 @@ export const MessageItem = memo(function MessageItem({
               {thinking}
             </div>
           )}
+        </div>
+      ) : !canInspectThinking && isThinkingLive ? (
+        <div
+          className={`inline-flex w-fit items-center gap-2 rounded-full border px-3 py-1.5 font-mono text-xs ${
+            isRosey
+              ? "border-[#dfd3ee] bg-[#f6f1fc]/85 text-[#7c5ba6]"
+              : "border-cab-edge bg-cab/60 text-muted"
+          }`}
+        >
+          {isRosey ? (
+            <WandSparkles className="h-3.5 w-3.5 animate-pulse text-[#8562b0]" />
+          ) : (
+            <Brain className="h-3.5 w-3.5 animate-pulse text-cyan" />
+          )}
+          <span className="uppercase tracking-wider">{thinkLabel}</span>
+        </div>
+      ) : null}
+
+      {streaming && toolStatusLabel && (
+        <div
+          className={`inline-flex w-fit items-center gap-2 rounded-full border px-3 py-1.5 font-mono text-xs ${
+            isRosey
+              ? "border-[#cde9de] bg-[#effaf5] text-[#227a5f]"
+              : "border-cyan/40 bg-cyan/10 text-cyan"
+          }`}
+        >
+          <Sparkles className="h-3.5 w-3.5 animate-pulse" />
+          <span>{toolStatusLabel}</span>
         </div>
       )}
 
@@ -426,6 +505,18 @@ export const MessageItem = memo(function MessageItem({
             )}
             <span>{copied ? "Copied" : "Copy"}</span>
           </button>
+
+          {body && !disabled && onOpenMessageInCanvas && (
+            <button
+              type="button"
+              onClick={() => onOpenMessageInCanvas(body)}
+              title="Open this reply in the Document Canvas to edit & export"
+              className="inline-flex items-center gap-1 rounded px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-muted hover:bg-cab hover:text-alpine"
+            >
+              <FileText className="h-3 w-3" />
+              <span>Edit as Doc</span>
+            </button>
+          )}
 
           {isLastAssistant && !disabled && onRegenerate && (
             <button

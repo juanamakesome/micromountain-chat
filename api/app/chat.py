@@ -15,7 +15,25 @@ from pydantic import BaseModel, Field
 from app.auth import UserOut, get_current_user
 from app.config import settings
 from app.db import get_db, utc_now
+from app.doc_stream import (
+    GENERATE_IMAGE_TOOL,
+    REMOVE_BACKGROUND_TOOL,
+    SAVE_DESIGN_TOOL,
+    SAVE_DOCUMENT_TOOL,
+    WEB_SEARCH_TOOL,
+    DocUpdateStreamParser,
+    build_document_system_section,
+    clean_doc_update_content,
+    normalize_design_scene,
+    serialize_design_scene,
+)
+from app.documents import record_document_version
 from app.files import IMAGE_MIME_TYPES
+from app.media import (
+    generate_image_attachment,
+    get_image_engine_config,
+    remove_background_attachment,
+)
 from app.providers import get_accessible_provider, probe_provider_seat, provider_headers
 from app.search import SearchSource, format_sources_for_prompt, search_searxng
 
@@ -75,6 +93,9 @@ class ChatStreamRequest(BaseModel):
     thinking: bool | None = None
     temporary: bool = False
     history: list[EphemeralTurn] = Field(default_factory=list, max_length=60)
+    document_id: str | None = None
+    document_selection: str | None = Field(default=None, max_length=20_000)
+    document_isolated: bool = False
 
 
 def _sse(event: str, data: dict[str, Any]) -> str:
@@ -155,6 +176,11 @@ def _build_user_turn_content(
             fname = att["filename"]
             extracted = att["extracted_text"]
             text_parts.append(f'<attached_file name="{fname}">\n{extracted}\n</attached_file>')
+        elif att["content_type"] in IMAGE_MIME_TYPES:
+            text_parts.append(
+                f'<attached_image id="{att["id"]}" name="{att["filename"]}" '
+                f'url="/api/files/{att["id"]}" />'
+            )
 
     if sources:
         text_parts.append(format_sources_for_prompt(sources))
@@ -331,6 +357,22 @@ async def stream_chat(
 
     attachments = await _load_attachments(db, user.id, body.attachment_ids)
 
+    active_doc: dict[str, Any] | None = None
+    if body.document_id:
+        doc_cur = await db.execute(
+            "SELECT id, title, kind, content, version FROM documents WHERE id = ? AND user_id = ?",
+            (body.document_id, user.id),
+        )
+        doc_row = await doc_cur.fetchone()
+        if doc_row:
+            active_doc = {
+                "id": doc_row["id"],
+                "title": doc_row["title"],
+                "kind": doc_row["kind"],
+                "content": doc_row["content"],
+                "version": doc_row["version"],
+            }
+
     if not body.temporary:
         assert conv_id is not None
         hist_cur = await db.execute(
@@ -386,17 +428,28 @@ async def stream_chat(
         )
         await db.commit()
 
-    system_prompt = await _build_system_prompt(
+    base_system_prompt = await _build_system_prompt(
         db,
         user.id,
         project_id,
         engine_prompt=provider["system_prompt"] or "",
         include_memories=not body.temporary,
     )
+    system_prompt = base_system_prompt
+    if active_doc:
+        doc_section = build_document_system_section(
+            title=active_doc["title"],
+            kind=active_doc["kind"],
+            content=active_doc["content"],
+            selection=body.document_selection,
+        )
+        system_prompt = f"{system_prompt}\n\n{doc_section}" if system_prompt else doc_section
     req_headers = {
         **provider_headers(provider),
         "Content-Type": "application/json",
     }
+    img_cfg = await get_image_engine_config(db)
+    image_gen_enabled = bool(img_cfg["base_url"])
 
     seat_ctx = seat.context_length or 32_768
     role_ctx_cap = (
@@ -418,8 +471,9 @@ async def stream_chat(
                 _estimate_tokens(system_prompt) + _estimate_tokens(user_turn_content) + 32
             )
             history_budget = max(512, context_limit - output_reserve - fixed_tokens)
+            effective_history = [] if (active_doc and body.document_isolated) else history_pairs
             kept_history, trimmed_messages, hist_tokens = _trim_history_to_budget(
-                history_pairs, budget_tokens=history_budget
+                effective_history, budget_tokens=history_budget
             )
             context_used_tokens = fixed_tokens + hist_tokens
 
@@ -448,22 +502,146 @@ async def stream_chat(
                 upstream_messages.append({"role": role, "content": text})
             upstream_messages.append({"role": "user", "content": user_turn_content})
 
-            payload: dict[str, Any] = {
-                "model": resolved_model,
-                "messages": upstream_messages,
-                "stream": True,
-                "stream_options": {"include_usage": True},
-            }
-            if body.temperature is not None:
-                payload["temperature"] = body.temperature
-            if body.thinking is not None:
-                payload["chat_template_kwargs"] = {"enable_thinking": body.thinking}
-            if not user.is_admin:
-                payload["max_tokens"] = settings.guest_max_output_tokens
+            available_tools: list[dict[str, Any]] = []
+            if not body.temporary:
+                available_tools.extend(
+                    [SAVE_DOCUMENT_TOOL, SAVE_DESIGN_TOOL, REMOVE_BACKGROUND_TOOL]
+                )
+            if settings.searxng_enabled:
+                available_tools.append(WEB_SEARCH_TOOL)
+            if image_gen_enabled and not body.temporary:
+                available_tools.append(GENERATE_IMAGE_TOOL)
+
+            loop_messages: list[dict[str, Any]] = list(upstream_messages)
+            use_tools = bool(available_tools)
 
             content_chunks: list[str] = []
             thinking_chunks: list[str] = []
             stream_error: str | None = None
+            sent_thinking_status = False
+
+            doc_parser = DocUpdateStreamParser() if active_doc else None
+            doc_edit_title: str = active_doc["title"] if active_doc else ""
+            doc_edit_chunks: list[str] = []
+            doc_updated_result: dict[str, Any] | None = None
+            total_tool_chars = 0
+
+            async def _persist_doc_save(
+                *,
+                raw_title: str | None,
+                raw_content: str,
+                raw_kind: str | None = None,
+            ) -> dict[str, Any] | None:
+                nonlocal doc_updated_result
+                done_at = utc_now()
+                async with aiosqlite.connect(settings.db_path) as doc_db:
+                    doc_db.row_factory = aiosqlite.Row
+                    await doc_db.execute("PRAGMA foreign_keys = ON")
+                    await doc_db.execute("PRAGMA busy_timeout = 5000")
+
+                    if active_doc and (raw_kind is None or raw_kind == active_doc["kind"]):
+                        kind = active_doc["kind"]
+                        new_content = clean_doc_update_content(raw_content, kind)
+                        new_title = (raw_title or active_doc["title"]).strip()[:200]
+                        if not new_title:
+                            new_title = active_doc["title"]
+                        cur = await doc_db.execute(
+                            "SELECT version FROM documents WHERE id = ? AND user_id = ?",
+                            (active_doc["id"], user.id),
+                        )
+                        cur_row = await cur.fetchone()
+                        if not cur_row:
+                            return None
+                        next_version = cur_row["version"] + 1
+                        await doc_db.execute(
+                            """
+                            UPDATE documents
+                            SET title = ?, content = ?, version = ?, updated_at = ?
+                            WHERE id = ? AND user_id = ?
+                            """,
+                            (
+                                new_title,
+                                new_content,
+                                next_version,
+                                done_at,
+                                active_doc["id"],
+                                user.id,
+                            ),
+                        )
+                        await record_document_version(
+                            doc_db,
+                            document_id=active_doc["id"],
+                            version=next_version,
+                            title=new_title,
+                            content=new_content,
+                            author="assistant",
+                            summary=_make_title(body.content),
+                            created_at=done_at,
+                        )
+                        await doc_db.commit()
+                        doc_updated_result = {
+                            "document_id": active_doc["id"],
+                            "title": new_title,
+                            "kind": kind,
+                            "version": next_version,
+                            "content": new_content,
+                            "updated_at": done_at,
+                            "created": False,
+                        }
+                        return doc_updated_result
+
+                    # Create a brand-new document / sheet / design in the Canvas
+                    kind = raw_kind if raw_kind in {"doc", "sheet", "design"} else "doc"
+                    new_content = clean_doc_update_content(raw_content, kind)
+                    default_titles = {
+                        "doc": "Untitled Document",
+                        "sheet": "Untitled Spreadsheet",
+                        "design": "Untitled Design",
+                    }
+                    default_t = default_titles[kind]
+                    new_title = (raw_title or default_t).strip()[:200] or default_t
+                    new_doc_id = str(uuid.uuid4())
+                    await doc_db.execute(
+                        """
+                        INSERT INTO documents (
+                            id, user_id, conversation_id, project_id, title, kind,
+                            content, source_filename, version, created_at, updated_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)
+                        """,
+                        (
+                            new_doc_id,
+                            user.id,
+                            conv_id,
+                            project_id,
+                            new_title,
+                            kind,
+                            new_content,
+                            done_at,
+                            done_at,
+                        ),
+                    )
+                    await record_document_version(
+                        doc_db,
+                        document_id=new_doc_id,
+                        version=1,
+                        title=new_title,
+                        content=new_content,
+                        author="assistant",
+                        summary=_make_title(body.content),
+                        created_at=done_at,
+                    )
+                    await doc_db.commit()
+                    doc_updated_result = {
+                        "document_id": new_doc_id,
+                        "title": new_title,
+                        "kind": kind,
+                        "version": 1,
+                        "content": new_content,
+                        "updated_at": done_at,
+                        "created": True,
+                    }
+                    return doc_updated_result
 
             t_start = time.perf_counter()
             t_first: float | None = None
@@ -472,62 +650,475 @@ async def stream_chat(
             chunk_count = 0
             usage_tokens: int | None = None
 
+            def _build_round_payload(
+                msgs: list[dict[str, Any]], *, include_tools: bool
+            ) -> dict[str, Any]:
+                pl: dict[str, Any] = {
+                    "model": resolved_model,
+                    "messages": msgs,
+                    "stream": True,
+                    "stream_options": {"include_usage": True},
+                }
+                if include_tools and available_tools:
+                    pl["tools"] = available_tools
+                if body.temperature is not None:
+                    pl["temperature"] = body.temperature
+                if body.thinking is not None:
+                    pl["chat_template_kwargs"] = {"enable_thinking": body.thinking}
+                if not user.is_admin:
+                    pl["max_tokens"] = (
+                        max(settings.guest_max_output_tokens, 6144)
+                        if active_doc
+                        else settings.guest_max_output_tokens
+                    )
+                return pl
+
+            async def _consume_round_stream(
+                resp: httpx.Response,
+                round_tool_calls: dict[int, dict[str, Any]],
+                round_text_chunks: list[str],
+            ) -> AsyncIterator[str]:
+                nonlocal t_first, t_think_start, t_think_end, chunk_count
+                nonlocal usage_tokens, sent_thinking_status, doc_edit_title
+                nonlocal doc_edit_chunks, total_tool_chars
+
+                emitted_tool_doc_start = False
+
+                async for line in resp.aiter_lines():
+                    if not line or not line.startswith("data:"):
+                        continue
+                    data_str = line[5:].strip()
+                    if not data_str or data_str == "[DONE]":
+                        continue
+                    try:
+                        chunk = json.loads(data_str)
+                    except json.JSONDecodeError:
+                        continue
+
+                    usage = chunk.get("usage")
+                    if isinstance(usage, dict) and isinstance(usage.get("completion_tokens"), int):
+                        usage_tokens = usage["completion_tokens"]
+
+                    choices = chunk.get("choices") or []
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta") or {}
+
+                    reasoning = delta.get("reasoning_content") or delta.get("reasoning")
+                    if reasoning:
+                        t_now = time.perf_counter()
+                        if t_first is None:
+                            t_first = t_now
+                        if t_think_start is None:
+                            t_think_start = t_now
+                        t_think_end = t_now
+                        chunk_count += 1
+                        thinking_chunks.append(reasoning)
+                        if user.is_admin:
+                            yield _sse("thinking", {"text": reasoning})
+                        elif not sent_thinking_status:
+                            sent_thinking_status = True
+                            yield _sse("thinking_status", {"active": True})
+
+                    tc_list = delta.get("tool_calls")
+                    if isinstance(tc_list, list):
+                        for tc in tc_list:
+                            if not isinstance(tc, dict):
+                                continue
+                            idx = int(tc.get("index", 0))
+                            entry = round_tool_calls.setdefault(
+                                idx, {"id": "", "name": "", "arguments": []}
+                            )
+                            if tc.get("id"):
+                                entry["id"] = str(tc["id"])
+                            fn = tc.get("function") or {}
+                            if isinstance(fn, dict):
+                                if fn.get("name"):
+                                    entry["name"] = str(fn["name"])
+                                if fn.get("arguments"):
+                                    arg_chunk = str(fn["arguments"])
+                                    entry["arguments"].append(arg_chunk)
+                                    total_tool_chars += len(arg_chunk)
+                                    chunk_count += 1
+                            if (
+                                entry["name"] in {"save_document", "save_design"}
+                                and not emitted_tool_doc_start
+                            ):
+                                emitted_tool_doc_start = True
+                                yield _sse(
+                                    "doc_start",
+                                    {
+                                        "document_id": active_doc["id"] if active_doc else None,
+                                        "title": (
+                                            active_doc["title"]
+                                            if active_doc
+                                            else (
+                                                "New Design"
+                                                if entry["name"] == "save_design"
+                                                else "New Document"
+                                            )
+                                        ),
+                                    },
+                                )
+
+                    token = delta.get("content")
+                    if token:
+                        t_now = time.perf_counter()
+                        if t_first is None:
+                            t_first = t_now
+                        chunk_count += 1
+                        if doc_parser and active_doc:
+                            for ev_type, ev_val in doc_parser.feed(token):
+                                if ev_type == "chat":
+                                    content_chunks.append(ev_val)
+                                    round_text_chunks.append(ev_val)
+                                    yield _sse("token", {"text": ev_val})
+                                elif ev_type == "doc_start":
+                                    doc_edit_title = ev_val or active_doc["title"]
+                                    doc_edit_chunks = []
+                                    yield _sse(
+                                        "doc_start",
+                                        {
+                                            "document_id": active_doc["id"],
+                                            "title": doc_edit_title,
+                                        },
+                                    )
+                                elif ev_type == "doc_delta":
+                                    doc_edit_chunks.append(ev_val)
+                                    yield _sse(
+                                        "doc_delta",
+                                        {
+                                            "document_id": active_doc["id"],
+                                            "text": ev_val,
+                                        },
+                                    )
+                                elif ev_type == "doc_end":
+                                    saved = await _persist_doc_save(
+                                        raw_title=doc_edit_title,
+                                        raw_content="".join(doc_edit_chunks),
+                                    )
+                                    if saved:
+                                        yield _sse("doc_done", saved)
+                        else:
+                            content_chunks.append(token)
+                            round_text_chunks.append(token)
+                            yield _sse("token", {"text": token})
+
             try:
                 timeout = httpx.Timeout(connect=15.0, read=180.0, write=30.0, pool=15.0)
                 async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
-                    async with client.stream(
-                        "POST",
-                        f"{base_url}/chat/completions",
-                        headers=req_headers,
-                        json=payload,
-                    ) as resp:
-                        if resp.status_code >= 400:
-                            raw_err = (await resp.aread()).decode("utf-8", errors="replace")[:400]
-                            stream_error = f"Provider returned HTTP {resp.status_code}: {raw_err}"
-                            yield _sse("error", {"message": stream_error})
-                        else:
-                            async for line in resp.aiter_lines():
-                                if not line or not line.startswith("data:"):
-                                    continue
-                                data_str = line[5:].strip()
-                                if not data_str or data_str == "[DONE]":
-                                    continue
-                                try:
-                                    chunk = json.loads(data_str)
-                                except json.JSONDecodeError:
-                                    continue
+                    for round_idx in range(3):
+                        round_tool_calls: dict[int, dict[str, Any]] = {}
+                        round_text_chunks: list[str] = []
+                        retry_without_tools = False
+                        round_payload = _build_round_payload(loop_messages, include_tools=use_tools)
 
-                                usage = chunk.get("usage")
-                                if isinstance(usage, dict) and isinstance(
-                                    usage.get("completion_tokens"), int
+                        async with client.stream(
+                            "POST",
+                            f"{base_url}/chat/completions",
+                            headers=req_headers,
+                            json=round_payload,
+                        ) as resp:
+                            if resp.status_code in (400, 422) and use_tools and round_idx == 0:
+                                retry_without_tools = True
+                            elif resp.status_code >= 400:
+                                raw_err = (await resp.aread()).decode("utf-8", errors="replace")[
+                                    :400
+                                ]
+                                stream_error = (
+                                    f"Provider returned HTTP {resp.status_code}: {raw_err}"
+                                )
+                                yield _sse("error", {"message": stream_error})
+                            else:
+                                async for sse_msg in _consume_round_stream(
+                                    resp, round_tool_calls, round_text_chunks
                                 ):
-                                    usage_tokens = usage["completion_tokens"]
+                                    yield sse_msg
 
-                                choices = chunk.get("choices") or []
-                                if not choices:
-                                    continue
-                                delta = choices[0].get("delta") or {}
+                        if retry_without_tools:
+                            use_tools = False
+                            has_sys = (
+                                active_doc
+                                and loop_messages
+                                and loop_messages[0]["role"] == "system"
+                            )
+                            if has_sys:
+                                xml_sec = build_document_system_section(
+                                    title=active_doc["title"],
+                                    kind=active_doc["kind"],
+                                    content=active_doc["content"],
+                                    selection=body.document_selection,
+                                    use_xml_fallback=True,
+                                )
+                                loop_messages[0] = {
+                                    "role": "system",
+                                    "content": (
+                                        f"{base_system_prompt}\n\n{xml_sec}"
+                                        if base_system_prompt
+                                        else xml_sec
+                                    ),
+                                }
+                            fb_payload = _build_round_payload(loop_messages, include_tools=False)
+                            async with client.stream(
+                                "POST",
+                                f"{base_url}/chat/completions",
+                                headers=req_headers,
+                                json=fb_payload,
+                            ) as fb_resp:
+                                if fb_resp.status_code >= 400:
+                                    raw_err = (await fb_resp.aread()).decode(
+                                        "utf-8", errors="replace"
+                                    )[:400]
+                                    stream_error = (
+                                        f"Provider returned HTTP {fb_resp.status_code}: {raw_err}"
+                                    )
+                                    yield _sse("error", {"message": stream_error})
+                                else:
+                                    async for sse_msg in _consume_round_stream(
+                                        fb_resp, round_tool_calls, round_text_chunks
+                                    ):
+                                        yield sse_msg
 
-                                reasoning = delta.get("reasoning_content") or delta.get("reasoning")
-                                if reasoning:
-                                    t_now = time.perf_counter()
-                                    if t_first is None:
-                                        t_first = t_now
-                                    if t_think_start is None:
-                                        t_think_start = t_now
-                                    t_think_end = t_now
-                                    chunk_count += 1
-                                    thinking_chunks.append(reasoning)
-                                    yield _sse("thinking", {"text": reasoning})
+                        if stream_error:
+                            break
 
-                                token = delta.get("content")
-                                if token:
-                                    t_now = time.perf_counter()
-                                    if t_first is None:
-                                        t_first = t_now
-                                    chunk_count += 1
-                                    content_chunks.append(token)
-                                    yield _sse("token", {"text": token})
+                        # Finalize any fallback XML <document_update> block
+                        if doc_parser and active_doc:
+                            for ev_type, ev_val in doc_parser.finish():
+                                if ev_type == "chat":
+                                    content_chunks.append(ev_val)
+                                    round_text_chunks.append(ev_val)
+                                    yield _sse("token", {"text": ev_val})
+                                elif ev_type == "doc_delta":
+                                    doc_edit_chunks.append(ev_val)
+                                    yield _sse(
+                                        "doc_delta",
+                                        {
+                                            "document_id": active_doc["id"],
+                                            "text": ev_val,
+                                        },
+                                    )
+                                elif ev_type == "doc_end":
+                                    saved = await _persist_doc_save(
+                                        raw_title=doc_edit_title,
+                                        raw_content="".join(doc_edit_chunks),
+                                    )
+                                    if saved:
+                                        yield _sse("doc_done", saved)
+
+                        if not round_tool_calls:
+                            break
+
+                        # Execute tool calls from this round
+                        need_followup_round = False
+                        asst_tc_payload: list[dict[str, Any]] = []
+                        tool_result_msgs: list[dict[str, Any]] = []
+
+                        for idx in sorted(round_tool_calls):
+                            tc_entry = round_tool_calls[idx]
+                            tc_name = tc_entry["name"]
+                            raw_args = "".join(tc_entry["arguments"]).strip()
+                            tc_id = tc_entry["id"] or f"call_{round_idx}_{idx}"
+                            asst_tc_payload.append(
+                                {
+                                    "id": tc_id,
+                                    "type": "function",
+                                    "function": {"name": tc_name, "arguments": raw_args or "{}"},
+                                }
+                            )
+                            try:
+                                parsed_args = json.loads(raw_args) if raw_args else {}
+                            except json.JSONDecodeError:
+                                parsed_args = {}
+                            if not isinstance(parsed_args, dict):
+                                parsed_args = {}
+
+                            if tc_name == "save_document":
+                                tool_content = parsed_args.get("content")
+                                if isinstance(tool_content, str):
+                                    saved = await _persist_doc_save(
+                                        raw_title=(
+                                            str(parsed_args.get("title") or "").strip() or None
+                                        ),
+                                        raw_content=tool_content,
+                                        raw_kind=(
+                                            str(parsed_args.get("kind") or "").strip() or None
+                                        ),
+                                    )
+                                    if saved:
+                                        yield _sse("doc_done", saved)
+                                        tool_result_msgs.append(
+                                            {
+                                                "role": "tool",
+                                                "tool_call_id": tc_id,
+                                                "content": json.dumps(
+                                                    {
+                                                        "ok": True,
+                                                        "document_id": saved["document_id"],
+                                                        "title": saved["title"],
+                                                        "version": saved["version"],
+                                                    }
+                                                ),
+                                            }
+                                        )
+                            elif tc_name == "save_design":
+                                scene = normalize_design_scene(parsed_args)
+                                saved = await _persist_doc_save(
+                                    raw_title=str(parsed_args.get("title") or "").strip() or None,
+                                    raw_content=serialize_design_scene(scene),
+                                    raw_kind="design",
+                                )
+                                if saved:
+                                    yield _sse("doc_done", saved)
+                                    tool_result_msgs.append(
+                                        {
+                                            "role": "tool",
+                                            "tool_call_id": tc_id,
+                                            "content": json.dumps(
+                                                {
+                                                    "ok": True,
+                                                    "document_id": saved["document_id"],
+                                                    "title": saved["title"],
+                                                    "version": saved["version"],
+                                                }
+                                            ),
+                                        }
+                                    )
+                            elif tc_name == "web_search" and settings.searxng_enabled:
+                                query_str = str(parsed_args.get("query") or "").strip()
+                                need_followup_round = True
+                                yield _sse(
+                                    "tool_status",
+                                    {
+                                        "tool": "web_search",
+                                        "label": f'Searching the web for "{query_str}"...',
+                                    },
+                                )
+                                found = (
+                                    await search_searxng(query_str, limit=5) if query_str else []
+                                )
+                                if found:
+                                    seen_urls = {s.url for s in sources}
+                                    for item in found:
+                                        if item.url not in seen_urls:
+                                            sources.append(item)
+                                            seen_urls.add(item.url)
+                                    yield _sse(
+                                        "sources",
+                                        {"sources": [s.model_dump() for s in sources]},
+                                    )
+                                tool_result_msgs.append(
+                                    {
+                                        "role": "tool",
+                                        "tool_call_id": tc_id,
+                                        "content": (
+                                            format_sources_for_prompt(found)
+                                            if found
+                                            else "No web results found for that query."
+                                        ),
+                                    }
+                                )
+                            elif tc_name == "remove_background":
+                                img_id = str(parsed_args.get("image_id") or "").strip()
+                                need_followup_round = True
+                                yield _sse(
+                                    "tool_status",
+                                    {
+                                        "tool": "remove_background",
+                                        "label": "Removing image background...",
+                                    },
+                                )
+                                try:
+                                    async with aiosqlite.connect(settings.db_path) as m_db:
+                                        m_db.row_factory = aiosqlite.Row
+                                        await m_db.execute("PRAGMA foreign_keys = ON")
+                                        await m_db.execute("PRAGMA busy_timeout = 5000")
+                                        cutout = await remove_background_attachment(
+                                            m_db, user_id=user.id, file_id=img_id
+                                        )
+                                    tool_result_msgs.append(
+                                        {
+                                            "role": "tool",
+                                            "tool_call_id": tc_id,
+                                            "content": json.dumps(
+                                                {
+                                                    "ok": True,
+                                                    "image_id": cutout.id,
+                                                    "url": f"/api/files/{cutout.id}",
+                                                    "filename": cutout.filename,
+                                                }
+                                            ),
+                                        }
+                                    )
+                                except Exception as exc:
+                                    tool_result_msgs.append(
+                                        {
+                                            "role": "tool",
+                                            "tool_call_id": tc_id,
+                                            "content": json.dumps({"ok": False, "error": str(exc)}),
+                                        }
+                                    )
+                            elif tc_name == "generate_image" and image_gen_enabled:
+                                img_prompt = str(parsed_args.get("prompt") or "").strip()
+                                img_size = str(parsed_args.get("size") or "1024x1024")
+                                need_followup_round = True
+                                yield _sse(
+                                    "tool_status",
+                                    {
+                                        "tool": "generate_image",
+                                        "label": "Generating image...",
+                                    },
+                                )
+                                try:
+                                    async with aiosqlite.connect(settings.db_path) as m_db:
+                                        m_db.row_factory = aiosqlite.Row
+                                        await m_db.execute("PRAGMA foreign_keys = ON")
+                                        await m_db.execute("PRAGMA busy_timeout = 5000")
+                                        gen = await generate_image_attachment(
+                                            m_db,
+                                            user_id=user.id,
+                                            prompt=img_prompt,
+                                            size=img_size,
+                                        )
+                                    tool_result_msgs.append(
+                                        {
+                                            "role": "tool",
+                                            "tool_call_id": tc_id,
+                                            "content": json.dumps(
+                                                {
+                                                    "ok": True,
+                                                    "image_id": gen.id,
+                                                    "url": f"/api/files/{gen.id}",
+                                                    "filename": gen.filename,
+                                                }
+                                            ),
+                                        }
+                                    )
+                                except Exception as exc:
+                                    tool_result_msgs.append(
+                                        {
+                                            "role": "tool",
+                                            "tool_call_id": tc_id,
+                                            "content": json.dumps({"ok": False, "error": str(exc)}),
+                                        }
+                                    )
+
+                        if not need_followup_round or not tool_result_msgs:
+                            break
+
+                        # Feed tool outputs back to the model for the follow-up round
+                        yield _sse("tool_status", {"tool": "", "label": ""})
+                        if content_chunks and not "".join(content_chunks).endswith("\n"):
+                            content_chunks.append("\n\n")
+                            yield _sse("token", {"text": "\n\n"})
+                        loop_messages.append(
+                            {
+                                "role": "assistant",
+                                "content": "".join(round_text_chunks) or None,
+                                "tool_calls": asst_tc_payload,
+                            }
+                        )
+                        loop_messages.extend(tool_result_msgs)
             except httpx.HTTPError as exc:
                 stream_error = f"Upstream connection failed: {exc}"
                 yield _sse("error", {"message": stream_error})
@@ -536,11 +1127,27 @@ async def stream_chat(
                 yield _sse("error", {"message": stream_error})
 
             t_end = time.perf_counter()
-            full_content = "".join(content_chunks)
+            full_content = "".join(content_chunks).strip()
+            if doc_updated_result and not full_content:
+                doc_title = doc_updated_result["title"]
+                doc_ver = doc_updated_result["version"]
+                if doc_updated_result.get("created"):
+                    fallback = f"Created **{doc_title}** in the Canvas."
+                else:
+                    fallback = f"Updated **{doc_title}** (v{doc_ver}) in the Canvas."
+                full_content = fallback
+                yield _sse("token", {"text": fallback})
             full_thinking = "".join(thinking_chunks).strip() or None
 
             est_tokens = usage_tokens or max(
-                chunk_count, (len(full_content) + len(full_thinking or "")) // 4
+                chunk_count,
+                (
+                    len(full_content)
+                    + len("".join(doc_edit_chunks))
+                    + total_tool_chars
+                    + len(full_thinking or "")
+                )
+                // 4,
             )
             decode_sec = max(t_end - (t_first or t_start), 0.001)
             stats: dict[str, Any] = {

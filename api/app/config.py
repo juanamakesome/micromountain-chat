@@ -42,6 +42,12 @@ class Settings(BaseSettings):
     # Optional SearXNG web search
     searxng_base_url: str = ""
 
+    # Optional media sidecar (background removal) & image generation server
+    media_service_url: str = ""
+    image_gen_base_url: str = ""
+    image_gen_api_key: str = ""
+    image_gen_model: str = ""
+
     # Optional ntfy webhook for instant access-request notifications
     ntfy_url: str = ""
     ntfy_token: str = ""

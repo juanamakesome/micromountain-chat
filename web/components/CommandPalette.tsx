@@ -2,6 +2,7 @@
 
 import {
   Download,
+  FileText,
   Flower2,
   Ghost,
   Heart,
@@ -33,6 +34,7 @@ export function CommandPalette({
   onNewChat,
   onToggleTemp,
   onExport,
+  onOpenDocs,
   onOpenSettings,
 }: {
   open: boolean;
@@ -44,6 +46,7 @@ export function CommandPalette({
   onNewChat: () => void;
   onToggleTemp: () => void;
   onExport: () => void;
+  onOpenDocs?: () => void;
   onOpenSettings: () => void;
 }) {
   const { isRosey } = useTheme();
@@ -86,6 +89,20 @@ export function CommandPalette({
             },
           ]
         : []),
+      ...(onOpenDocs
+        ? [
+            {
+              id: "act-docs",
+              label: "Open Document & Spreadsheet Studio",
+              hint: "Docs",
+              kind: "action" as const,
+              onSelect: () => {
+                onOpenDocs();
+                onClose();
+              },
+            },
+          ]
+        : []),
       {
         id: "act-settings",
         label: "Open Settings",
@@ -123,6 +140,7 @@ export function CommandPalette({
     onNewChat,
     onToggleTemp,
     onExport,
+    onOpenDocs,
     onOpenSettings,
     onSelectConversation,
     onClose,
@@ -215,6 +233,8 @@ export function CommandPalette({
                   )
                 ) : item.id === "act-export" ? (
                   <Download className="h-3.5 w-3.5 text-cyan" />
+                ) : item.id === "act-docs" ? (
+                  <FileText className="h-3.5 w-3.5 text-alpine" />
                 ) : item.id === "act-settings" ? (
                   <Settings className="h-3.5 w-3.5 text-muted" />
                 ) : isRosey ? (

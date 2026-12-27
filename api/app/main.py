@@ -11,8 +11,10 @@ from app.chat import router as chat_router
 from app.config import settings
 from app.conversations import router as conversations_router
 from app.db import init_db
+from app.documents import router as documents_router
 from app.files import router as files_router
 from app.imports import router as imports_router
+from app.media import router as media_router
 from app.memories import router as memories_router
 from app.projects import router as projects_router
 from app.prompts import router as prompts_router
@@ -75,6 +77,8 @@ app.include_router(projects_router)
 app.include_router(prompts_router)
 app.include_router(memories_router)
 app.include_router(files_router)
+app.include_router(media_router)
+app.include_router(documents_router)
 app.include_router(imports_router)
 app.include_router(conversations_router)
 app.include_router(chat_router)

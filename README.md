@@ -9,15 +9,16 @@ A lean, local-first AI chat console built for self-hosted OpenAI-compatible infe
 - **Projects, Persistent Memories & Slash Prompts** — Organize chats by project with custom instructions, inline-editable global/project memories, reusable `/` prompt templates, and `Ctrl/Cmd+K` command palette
 - **Context Window Guardrails & Token Meter** — Live context usage gauge with automatic history trimming, per-message edit-and-resend, regenerate, branch/fork, temporary incognito chats, and Markdown export
 - **ChatGPT History Importer** — Self-serve `.zip` / `conversations.json` import with automatic deduplication
-- **File & Image Attachments** — Drag-and-drop or clipboard-paste screenshots (`Ctrl+V`), text, code, and PDFs (extracted automatically) with vision support and fullscreen image lightbox
-- **Optional Web Search (SearXNG)** — Per-message web search toggle with collapsible source citations
-- **Self-Contained Auth & Multi-User Controls** — Built-in `scrypt` + SHA-256 `HttpOnly` SQLite sessions, brute-force login throttling, cross-site origin protection, guest rate/concurrency/context guardrails, and admin account monitoring (pause/resume, password reset, force sign-out). Set `AUTH_MODE=none` for frictionless local dev
+- **Side-by-Side Document, Spreadsheet & Design Canvas** — Co-edit Word docs (`.docx`), Excel/CSV spreadsheets (`.xlsx`/`.csv`), PDFs, and Canva-style promo graphics (`1:1`, `9:16`, `16:9`, flyer) with native AI tool calling, embedded images, background removal (`rembg` sidecar), optional local `/v1/images/generations` engine, Undo/Redo, visual version history, and multi-format export (`.docx`, `.xlsx`, `.pdf`, `.png`, `.csv`, `.md`, `.txt`)
+- **File & Image Attachments** — Drag-and-drop or clipboard-paste screenshots (`Ctrl+V`), Office docs (`.docx`, `.xlsx`), text, code, and PDFs (extracted automatically) with vision support, one-click background cutout, and fullscreen image lightbox
+- **Optional Web Search (SearXNG)** — One-shot Web Search toggle (auto-resets on send) plus autonomous model-driven `web_search` tool calling with collapsible source citations
+- **Self-Contained Auth & Multi-User Controls** — Built-in `scrypt` + SHA-256 `HttpOnly` SQLite sessions, brute-force login throttling, cross-site origin protection, guest rate/concurrency/context guardrails (including hiding raw reasoning traces from guests so admin system prompts never leak), and admin account monitoring (pause/resume, password reset, force sign-out). Set `AUTH_MODE=none` for frictionless local dev
 
 ## Stack
 
 - **Backend (`api/`):** FastAPI, Python 3.12+, aiosqlite (SQLite WAL), httpx, Pydantic v2
 - **Frontend (`web/`):** Next.js 16 (App Router, standalone), React 19, TypeScript, Tailwind CSS v4
-- **Deploy:** 2-container `docker-compose.yml` (`api` + `web`)
+- **Deploy:** 3-container `docker-compose.yml` (`api` + `web` + `media` background-removal sidecar)
 
 ## Quick Start (Docker Compose)
 

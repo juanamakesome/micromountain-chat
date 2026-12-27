@@ -34,6 +34,8 @@ import type {
   AdminAccessRequest,
   AdminUser,
   AuthStatus,
+  ImageEngineTestResult,
+  MediaStatus,
   Memory,
   Project,
   Provider,
@@ -84,6 +86,14 @@ export default function SettingsPage() {
   const [reqThemeDrafts, setReqThemeDrafts] = useState<Record<string, ThemeName>>({});
   const [resetPwUserId, setResetPwUserId] = useState<string | null>(null);
   const [resetPwDraft, setResetPwDraft] = useState("");
+
+  // Image & Media studio config (admin)
+  const [mediaStatus, setMediaStatus] = useState<MediaStatus | null>(null);
+  const [imgBaseUrl, setImgBaseUrl] = useState("");
+  const [imgModel, setImgModel] = useState("");
+  const [imgApiKey, setImgApiKey] = useState("");
+  const [imgTestResult, setImgTestResult] = useState<ImageEngineTestResult | null>(null);
+  const [savingImgEngine, setSavingImgEngine] = useState(false);
 
   // New provider form
   const [pName, setPName] = useState("");
@@ -166,12 +176,18 @@ export default function SettingsPage() {
     setMemories(mems);
     setPrompts(spList);
     if (status.user?.is_admin) {
-      const [userList, reqList] = await Promise.all([
+      const [userList, reqList, mStatus] = await Promise.all([
         api.listUsers(),
         api.listAccessRequests().catch(() => []),
+        api.mediaStatus().catch(() => null),
       ]);
       setUsers(userList);
       setAccessRequests(reqList);
+      if (mStatus) {
+        setMediaStatus(mStatus);
+        setImgBaseUrl(mStatus.image_gen_base_url || "");
+        setImgModel(mStatus.image_gen_model || "");
+      }
     }
   };
 
@@ -509,6 +525,41 @@ export default function SettingsPage() {
       flash("ok", `Declined @${req.username}.`);
     } catch (err) {
       flash("err", err instanceof Error ? err.message : "Could not decline request");
+    }
+  };
+
+  const handleSaveImageEngine = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingImgEngine(true);
+    setImgTestResult(null);
+    try {
+      const updated = await api.updateImageEngine({
+        base_url: imgBaseUrl.trim(),
+        model: imgModel.trim(),
+        ...(imgApiKey.trim() ? { api_key: imgApiKey.trim() } : {}),
+      });
+      setMediaStatus(updated);
+      setImgApiKey("");
+      flash(
+        "ok",
+        updated.image_gen_enabled
+          ? "Image Generation engine saved."
+          : "Image Generation engine cleared."
+      );
+    } catch (err) {
+      flash("err", err instanceof Error ? err.message : "Could not save image engine");
+    } finally {
+      setSavingImgEngine(false);
+    }
+  };
+
+  const handleTestImageEngine = async () => {
+    setImgTestResult(null);
+    try {
+      const res = await api.testImageEngine();
+      setImgTestResult(res);
+    } catch (err) {
+      flash("err", err instanceof Error ? err.message : "Image engine test failed");
     }
   };
 
@@ -997,6 +1048,116 @@ export default function SettingsPage() {
                 </button>
               </form>
             )}
+
+            {/* Image Generation & Background Removal Studio */}
+            <div className="mm-panel space-y-4 rounded-xl p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-ink">
+                    <Palette className="h-4 w-4 text-gold" />
+                    Image Generation &amp; Media Studio
+                  </h3>
+                  <p className="mt-1 text-xs text-muted">
+                    Connect an OpenAI-compatible{" "}
+                    <code className="font-mono text-ink">/v1/images/generations</code> server
+                    (stable-diffusion.cpp, Forge, ComfyUI) so users and the assistant can generate
+                    backdrops and artwork inside the Design Canvas.
+                  </p>
+                </div>
+                <span
+                  className={`rounded-full border px-2.5 py-1 font-mono text-[10px] ${
+                    mediaStatus?.bg_remove_mode === "sidecar"
+                      ? "border-alpine/50 bg-alpine/12 text-alpine"
+                      : "border-cab-edge bg-lcd text-muted"
+                  }`}
+                >
+                  BG Cutout:{" "}
+                  {mediaStatus?.bg_remove_mode === "sidecar"
+                    ? "rembg sidecar"
+                    : mediaStatus?.bg_remove_mode === "local_rembg"
+                      ? "local rembg"
+                      : "built-in"}
+                </span>
+              </div>
+
+              <form onSubmit={handleSaveImageEngine} className="space-y-3">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-muted">
+                      Image Engine URL (/v1)
+                    </label>
+                    <input
+                      value={imgBaseUrl}
+                      onChange={(e) => setImgBaseUrl(e.target.value)}
+                      placeholder="http://192.168.1.22:8030/v1 (leave blank to disable)"
+                      className="mm-lcd w-full rounded-lg px-3 py-2 font-mono text-xs text-ink placeholder-muted/50 focus:border-alpine/60 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-muted">
+                      Model (optional)
+                    </label>
+                    <input
+                      value={imgModel}
+                      onChange={(e) => setImgModel(e.target.value)}
+                      placeholder="sdxl-lightning / flux"
+                      className="mm-lcd w-full rounded-lg px-3 py-2 font-mono text-xs text-ink placeholder-muted/50 focus:border-alpine/60 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="password"
+                    value={imgApiKey}
+                    onChange={(e) => setImgApiKey(e.target.value)}
+                    placeholder={
+                      mediaStatus?.has_image_gen_api_key
+                        ? "API key saved (enter new to replace)"
+                        : "API key (optional)"
+                    }
+                    className="mm-lcd min-w-[200px] flex-1 rounded-lg px-3 py-1.5 text-xs text-ink placeholder-muted/50 focus:border-alpine/60 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingImgEngine}
+                    className="rounded-lg bg-alpine px-3.5 py-1.5 font-mono text-xs font-bold uppercase tracking-wider text-room hover:brightness-110 disabled:opacity-40"
+                  >
+                    {savingImgEngine ? "Saving..." : "Save"}
+                  </button>
+                  {mediaStatus?.image_gen_enabled && (
+                    <button
+                      type="button"
+                      onClick={handleTestImageEngine}
+                      className="rounded-lg border border-cab-edge bg-lcd px-3 py-1.5 font-mono text-xs uppercase tracking-wider text-ink hover:border-alpine/60"
+                    >
+                      Test
+                    </button>
+                  )}
+                </div>
+
+                {imgTestResult && (
+                  <div
+                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 font-mono text-xs ${
+                      imgTestResult.ok
+                        ? "border-alpine/40 bg-alpine/10 text-alpine"
+                        : "border-danger/40 bg-danger/10 text-red-300"
+                    }`}
+                  >
+                    {imgTestResult.ok ? (
+                      <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    ) : (
+                      <XCircle className="h-4 w-4 shrink-0" />
+                    )}
+                    <span>
+                      {imgTestResult.ok
+                        ? `Connected (${imgTestResult.latency_ms}ms)${imgTestResult.models.length ? ` · ${imgTestResult.models.join(", ")}` : ""}`
+                        : imgTestResult.error || "Connection failed"}
+                    </span>
+                  </div>
+                )}
+              </form>
+            </div>
           </div>
         )}
 

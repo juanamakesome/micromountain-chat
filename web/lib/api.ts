@@ -8,7 +8,14 @@ import type {
   Conversation,
   ConversationColor,
   ConversationDetail,
+  DocKind,
+  DocumentRecord,
+  DocumentSummary,
+  DocumentVersion,
+  ExportFormat,
+  ImageEngineTestResult,
   ImportResult,
+  MediaStatus,
   Memory,
   MessageStats,
   Project,
@@ -197,6 +204,95 @@ export const api = {
   },
   deleteFile: (id: string) => request<void>(`/api/files/${id}`, { method: "DELETE" }),
 
+  // --- Media (Background Removal & Image Generation) ---
+  mediaStatus: () => request<MediaStatus>("/api/media/status"),
+  updateImageEngine: (data: {
+    base_url: string;
+    model?: string;
+    api_key?: string;
+    clear_api_key?: boolean;
+  }) =>
+    request<MediaStatus>("/api/media/image-engine", {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+  testImageEngine: () =>
+    request<ImageEngineTestResult>("/api/media/image-engine/test", { method: "POST" }),
+  removeBackground: (fileId: string) =>
+    request<Attachment>(`/api/media/remove-bg/${encodeURIComponent(fileId)}`, {
+      method: "POST",
+    }),
+  generateImage: (data: { prompt: string; size?: string }) =>
+    request<Attachment>("/api/media/generate-image", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  // --- Documents ---
+  listDocuments: (opts?: { conversationId?: string | null; projectId?: string | null; q?: string }) => {
+    const params = new URLSearchParams();
+    if (opts?.conversationId) params.set("conversation_id", opts.conversationId);
+    if (opts?.projectId) params.set("project_id", opts.projectId);
+    if (opts?.q?.trim()) params.set("q", opts.q.trim());
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return request<DocumentSummary[]>(`/api/documents${qs}`);
+  },
+  createDocument: (data: {
+    title?: string;
+    kind?: DocKind;
+    content?: string;
+    conversation_id?: string | null;
+    project_id?: string | null;
+    source_filename?: string | null;
+  }) => request<DocumentRecord>("/api/documents", { method: "POST", body: JSON.stringify(data) }),
+  importDocument: (
+    file: File,
+    opts?: { conversationId?: string | null; projectId?: string | null }
+  ) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    if (opts?.conversationId) fd.append("conversation_id", opts.conversationId);
+    if (opts?.projectId) fd.append("project_id", opts.projectId);
+    return request<DocumentRecord>("/api/documents/import", { method: "POST", body: fd });
+  },
+  createDocumentFromAttachment: (
+    fileId: string,
+    opts?: { conversationId?: string | null; projectId?: string | null }
+  ) => {
+    const params = new URLSearchParams();
+    if (opts?.conversationId) params.set("conversation_id", opts.conversationId);
+    if (opts?.projectId) params.set("project_id", opts.projectId);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    return request<DocumentRecord>(`/api/documents/from-attachment/${fileId}${qs}`, {
+      method: "POST",
+    });
+  },
+  getDocument: (id: string) => request<DocumentRecord>(`/api/documents/${id}`),
+  updateDocument: (
+    id: string,
+    data: {
+      title?: string;
+      content?: string;
+      conversation_id?: string | null;
+      project_id?: string | null;
+      save_version?: boolean;
+      summary?: string;
+    }
+  ) =>
+    request<DocumentRecord>(`/api/documents/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+  deleteDocument: (id: string) => request<void>(`/api/documents/${id}`, { method: "DELETE" }),
+  listDocumentVersions: (id: string) =>
+    request<DocumentVersion[]>(`/api/documents/${id}/versions`),
+  restoreDocumentVersion: (docId: string, versionId: string) =>
+    request<DocumentRecord>(`/api/documents/${docId}/versions/${versionId}/restore`, {
+      method: "POST",
+    }),
+  exportDocumentUrl: (docId: string, format: ExportFormat) =>
+    `/api/documents/${encodeURIComponent(docId)}/export?format=${encodeURIComponent(format)}`,
+
   // --- Conversations ---
   listConversations: (opts?: { projectId?: string | null; q?: string }) => {
     const params = new URLSearchParams();
@@ -268,6 +364,9 @@ export interface StreamChatParams {
   thinking?: boolean | null;
   temporary?: boolean;
   history?: { role: "user" | "assistant"; content: string }[];
+  document_id?: string | null;
+  document_selection?: string | null;
+  document_isolated?: boolean;
 }
 
 export interface StreamCallbacks {
@@ -284,7 +383,20 @@ export interface StreamCallbacks {
   }) => void;
   onSources?: (sources: SearchSource[]) => void;
   onThinking?: (text: string) => void;
+  onThinkingStatus?: (active: boolean) => void;
+  onToolStatus?: (status: { tool: string; label: string }) => void;
   onToken?: (text: string) => void;
+  onDocStart?: (doc: { document_id: string | null; title: string }) => void;
+  onDocDelta?: (delta: { document_id: string; text: string }) => void;
+  onDocDone?: (doc: {
+    document_id: string;
+    title: string;
+    kind?: DocKind;
+    version: number;
+    content: string;
+    updated_at: string;
+    created?: boolean;
+  }) => void;
   onDone?: (done: {
     conversation_id: string | null;
     message_id: string | null;
@@ -356,8 +468,21 @@ export async function streamChat(
       callbacks.onSources?.((data.sources as SearchSource[]) || []);
     } else if (event === "thinking") {
       callbacks.onThinking?.(String(data.text || ""));
+    } else if (event === "thinking_status") {
+      callbacks.onThinkingStatus?.(Boolean(data.active));
+    } else if (event === "tool_status") {
+      callbacks.onToolStatus?.({
+        tool: String(data.tool || ""),
+        label: String(data.label || ""),
+      });
     } else if (event === "token") {
       callbacks.onToken?.(String(data.text || ""));
+    } else if (event === "doc_start") {
+      callbacks.onDocStart?.(data as Parameters<NonNullable<StreamCallbacks["onDocStart"]>>[0]);
+    } else if (event === "doc_delta") {
+      callbacks.onDocDelta?.(data as Parameters<NonNullable<StreamCallbacks["onDocDelta"]>>[0]);
+    } else if (event === "doc_done") {
+      callbacks.onDocDone?.(data as Parameters<NonNullable<StreamCallbacks["onDocDone"]>>[0]);
     } else if (event === "done") {
       callbacks.onDone?.(data as Parameters<NonNullable<StreamCallbacks["onDone"]>>[0]);
     } else if (event === "error") {
