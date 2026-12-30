@@ -1,10 +1,11 @@
 "use client";
 
-import { Check, Code2, Copy, Download, Eye, Palette } from "lucide-react";
+import { Check, Code2, Copy, Download, ExternalLink, Eye, Palette } from "lucide-react";
 import { isValidElement, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
+import { buildSandboxedPreviewDoc, isSafeImageUrl, isSafeLinkUrl } from "@/lib/urlSafety";
 import { useTheme } from "./ThemeProvider";
 
 function extractText(node: ReactNode): string {
@@ -44,10 +45,7 @@ function CodeBlock({
   const canPreview = lang === "html" || lang === "svg";
   const svgBg = isRosey ? "#f9f3e5" : "#080c10";
   const svgFg = isRosey ? "#3c2831" : "#e6edf5";
-  const previewDoc =
-    lang === "svg"
-      ? `<!doctype html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:${svgBg};color:${svgFg};">${codeText}</body></html>`
-      : codeText;
+  const previewDoc = buildSandboxedPreviewDoc(lang, codeText, svgBg, svgFg);
 
   const handleCopy = async () => {
     try {
@@ -139,17 +137,39 @@ export function Markdown({
         components={{
           code: CodeBlock,
           pre: ({ children }) => <>{children}</>,
-          a: ({ href, children, ...props }) => (
-            <a href={href} target="_blank" rel="noopener noreferrer" {...props}>
-              {children}
-            </a>
-          ),
+          a: ({ href, children, ...props }) => {
+            if (!isSafeLinkUrl(href)) {
+              return <span className="text-muted">{children}</span>;
+            }
+            return (
+              <a href={href} target="_blank" rel="noopener noreferrer" {...props}>
+                {children}
+              </a>
+            );
+          },
           img: ({ src, alt, ...props }) => {
-            const url = typeof src === "string" ? src : "";
+            const url = typeof src === "string" ? src.trim() : "";
             if (!url) return null;
+            const caption = typeof alt === "string" ? alt : undefined;
+            if (!isSafeImageUrl(url)) {
+              if (isSafeLinkUrl(url)) {
+                return (
+                  <a
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="my-1 inline-flex items-center gap-1.5 rounded-md border border-cab-edge bg-cab px-2 py-0.5 font-mono text-xs text-cyan hover:border-cyan/60"
+                    title="External image blocked from auto-loading for privacy"
+                  >
+                    <ExternalLink className="h-3 w-3 shrink-0" />
+                    <span className="max-w-[320px] truncate">{caption || url}</span>
+                  </a>
+                );
+              }
+              return null;
+            }
             const fileMatch = /^\/api\/files\/([a-zA-Z0-9-]+)$/.exec(url);
             const fileId = fileMatch?.[1] || null;
-            const caption = typeof alt === "string" ? alt : undefined;
             return (
               <span className="group/img relative my-3 inline-block max-w-full overflow-hidden rounded-xl border border-cab-edge bg-lcd shadow-md">
                 <a href={url} target="_blank" rel="noopener noreferrer" className="block">

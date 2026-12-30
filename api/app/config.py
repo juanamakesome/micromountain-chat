@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     guest_max_context_tokens: int = 24_000
     guest_max_concurrent_streams: int = 1
     guest_rate_limit_per_min: int = 15
+    guest_search_limit_per_min: int = 10
     guest_max_history_messages: int = 24
     guest_max_output_tokens: int = 4096
 

@@ -3,6 +3,11 @@ import { extractThinking } from "@/components/MessageItem";
 import { parseSseBlock } from "@/lib/api";
 import { computeLineDiff, parseCsv, serializeCsv } from "@/lib/csv";
 import { createDefaultDesignScene, parseDesignScene } from "@/lib/design";
+import {
+  buildSandboxedPreviewDoc,
+  isSafeImageUrl,
+  isSafeLinkUrl,
+} from "@/lib/urlSafety";
 
 describe("parseSseBlock", () => {
   it("parses typed SSE events", () => {
@@ -66,5 +71,47 @@ describe("Design Canvas helpers", () => {
     const fallback = parseDesignScene("not-json");
     expect(fallback.preset).toBe("ig-square");
     expect(fallback.layers.length).toBeGreaterThan(0);
+  });
+});
+
+describe("URL & preview security helpers", () => {
+  it("allows only local attachment/static images and raster data URIs", () => {
+    expect(isSafeImageUrl("/api/files/abc-123")).toBe(true);
+    expect(isSafeImageUrl("/images/edna-icon.webp")).toBe(true);
+    expect(isSafeImageUrl("data:image/png;base64,iVBORw0KGgo=")).toBe(true);
+
+    // Blocks external exfiltration URLs, path traversal, and SVG data URIs
+    expect(isSafeImageUrl("https://evil.example/leak?secret=123")).toBe(false);
+    expect(isSafeImageUrl("http://192.168.1.1/pixel.png")).toBe(false);
+    expect(isSafeImageUrl("/images/../secret.png")).toBe(false);
+    expect(isSafeImageUrl("data:image/svg+xml;base64,PHN2Zz4=")).toBe(false);
+    expect(isSafeImageUrl("javascript:alert(1)")).toBe(false);
+  });
+
+  it("allows safe link schemes and blocks javascript/data/protocol-relative URLs", () => {
+    expect(isSafeLinkUrl("https://fastapi.tiangolo.com")).toBe(true);
+    expect(isSafeLinkUrl("http://example.com/test")).toBe(true);
+    expect(isSafeLinkUrl("mailto:user@example.com")).toBe(true);
+    expect(isSafeLinkUrl("#section-1")).toBe(true);
+    expect(isSafeLinkUrl("/api/files/abc-123")).toBe(true);
+
+    expect(isSafeLinkUrl("javascript:alert(1)")).toBe(false);
+    expect(isSafeLinkUrl("data:text/html,<script>alert(1)</script>")).toBe(false);
+    expect(isSafeLinkUrl("//evil.example/phish")).toBe(false);
+  });
+
+  it("injects restrictive CSP meta into sandboxed HTML/SVG previews", () => {
+    const htmlDoc = buildSandboxedPreviewDoc(
+      "html",
+      "<html><head><title>Test</title></head><body>Hi</body></html>",
+      "#000",
+      "#fff"
+    );
+    expect(htmlDoc).toContain('http-equiv="Content-Security-Policy"');
+    expect(htmlDoc).toContain("default-src 'none'");
+
+    const svgDoc = buildSandboxedPreviewDoc("svg", "<svg></svg>", "#000", "#fff");
+    expect(svgDoc).toContain('http-equiv="Content-Security-Policy"');
+    expect(svgDoc).toContain("<svg></svg>");
   });
 });
