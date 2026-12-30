@@ -1216,30 +1216,6 @@ export default function ChatPage() {
     return Math.ceil(chars / 4);
   }, [activeProject, prompt, temporaryMode, memories, messages]);
 
-  if (booting) {
-    return (
-      <div className="flex h-screen items-center justify-center font-alpine-display text-xs uppercase tracking-widest text-muted">
-        {isRosey ? "Reticulating splines..." : "Initializing console..."}
-      </div>
-    );
-  }
-
-  const isAdmin = Boolean(auth?.user?.is_admin);
-  const liveStatus = selectedProvider?.status;
-  const currentModels = liveStatus?.models || [];
-  const ctxBadge = formatCtx(liveStatus?.context_length);
-  const singleCleanEngine = enabledProviders.length === 1 && currentModels.length <= 1;
-  const activeMemoryCount = memories.filter((m) => m.enabled).length;
-
-  const rawModelContext = liveStatus?.context_length || 32768;
-  const userMaxContext = auth?.max_context_tokens || (isAdmin ? 128000 : 24000);
-  const contextLimit = Math.max(2048, Math.min(Math.floor(rawModelContext * 0.85), userMaxContext));
-  const maxHistoryMessages = auth?.max_history_messages || (isAdmin ? 120 : 80);
-  const activeMsgCount = Math.min(messages.length, maxHistoryMessages);
-  const effectiveTrimmed = Math.max(trimmedNotice, Math.max(0, messages.length - maxHistoryMessages));
-  const contextRatio = Math.min(1, Math.max(estContextTokens / contextLimit, messages.length / maxHistoryMessages));
-  const formatTok = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`);
-
   const handleOpenTweakImage = useCallback((imageId: string, caption?: string) => {
     setTweakImage({ imageId, caption, steps: [{ id: imageId, prompt: "Original" }] });
     setTweakPrompt("");
@@ -1272,6 +1248,30 @@ export default function ChatPage() {
       setTweakBusy(false);
     }
   }, [tweakImage, tweakPrompt, tweakBusy]);
+
+  if (booting) {
+    return (
+      <div className="flex h-screen items-center justify-center font-alpine-display text-xs uppercase tracking-widest text-muted">
+        {isRosey ? "Reticulating splines..." : "Initializing console..."}
+      </div>
+    );
+  }
+
+  const isAdmin = Boolean(auth?.user?.is_admin);
+  const liveStatus = selectedProvider?.status;
+  const currentModels = liveStatus?.models || [];
+  const ctxBadge = formatCtx(liveStatus?.context_length);
+  const singleCleanEngine = enabledProviders.length === 1 && currentModels.length <= 1;
+  const activeMemoryCount = memories.filter((m) => m.enabled).length;
+
+  const rawModelContext = liveStatus?.context_length || 32768;
+  const userMaxContext = auth?.max_context_tokens || (isAdmin ? 128000 : 24000);
+  const contextLimit = Math.max(2048, Math.min(Math.floor(rawModelContext * 0.85), userMaxContext));
+  const maxHistoryMessages = auth?.max_history_messages || (isAdmin ? 120 : 80);
+  const activeMsgCount = Math.min(messages.length, maxHistoryMessages);
+  const effectiveTrimmed = Math.max(trimmedNotice, Math.max(0, messages.length - maxHistoryMessages));
+  const contextRatio = Math.min(1, Math.max(estContextTokens / contextLimit, messages.length / maxHistoryMessages));
+  const formatTok = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`);
 
   const lastAsstIdx = (() => {
     for (let i = messages.length - 1; i >= 0; i--) {
