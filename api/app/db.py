@@ -243,6 +243,11 @@ async def _migrate_schema_if_needed(db: aiosqlite.Connection) -> None:
     if conv_cols and "color" not in conv_cols:
         await db.execute("ALTER TABLE conversations ADD COLUMN color TEXT")
 
+    att_cur = await db.execute("PRAGMA table_info(attachments)")
+    att_cols = {row[1] for row in await att_cur.fetchall()}
+    if att_cols and "metadata_json" not in att_cols:
+        await db.execute("ALTER TABLE attachments ADD COLUMN metadata_json TEXT")
+
     doc_sql_cur = await db.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'documents'"
     )

@@ -209,19 +209,22 @@ GENERATE_IMAGE_TOOL: dict[str, Any] = {
     "function": {
         "name": "generate_image",
         "description": (
-            "Generate a new image (artwork, scene, photo, illustration, background texture) using "
-            "the configured local image generation server. Returns an attachment image_id and URL "
-            "(`/api/files/{image_id}`). To display the generated image inline in your chat reply "
-            "or a Markdown document, embed it using `![short caption](/api/files/{image_id})`. "
-            "You can also use its image_id as a Design Canvas background or layer in save_design "
-            "(use save_design text layers for crisp promo headlines and prices)."
+            "Generate a BRAND-NEW image from scratch (artwork, scene, photo, illustration, "
+            "background texture) using the configured local image generation server. Returns an "
+            "attachment image_id and URL (`/api/files/{image_id}`). To display the generated image "
+            "inline in your chat reply or a Markdown document, embed it using "
+            "`![short caption](/api/files/{image_id})`. "
+            "IMPORTANT: Only use generate_image for new creations. When the user asks to edit, "
+            "tweak, restyle, or adjust an existing generated or uploaded image, ALWAYS call "
+            "`edit_image` with that image's image_id instead so the subject and composition stay "
+            "consistent."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "prompt": {
                     "type": "string",
-                    "description": "Detailed visual description of the image to generate.",
+                    "description": "Detailed visual description of the new image to generate.",
                 },
                 "size": {
                     "type": "string",
@@ -230,6 +233,46 @@ GENERATE_IMAGE_TOOL: dict[str, Any] = {
                 },
             },
             "required": ["prompt"],
+        },
+    },
+}
+
+EDIT_IMAGE_TOOL: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "edit_image",
+        "description": (
+            "Edit or iterate on an existing generated or uploaded image using reference-based "
+            "image editing (/images/edits). ALWAYS prefer edit_image over generate_image when "
+            "the user asks to modify, tweak, change colors/lighting/gear/background, or adjust "
+            "an existing image in the conversation. Pass the exact image_id of the image to edit "
+            "and clear instructions describing what to change and what to preserve. Returns a new "
+            "image_id and URL (`/api/files/{image_id}`) to embed inline with "
+            "`![short caption](/api/files/{image_id})`."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "image_id": {
+                    "type": "string",
+                    "description": "The attachment image_id of the existing image to edit.",
+                },
+                "prompt": {
+                    "type": "string",
+                    "description": (
+                        "Clear visual edit instructions describing what to change while keeping "
+                        "the rest of the subject, pose, and style consistent."
+                    ),
+                },
+                "size": {
+                    "type": "string",
+                    "enum": ["1024x1024", "1024x1792", "1792x1024"],
+                    "description": (
+                        "Optional output dimensions (defaults to matching the source image)."
+                    ),
+                },
+            },
+            "required": ["image_id", "prompt"],
         },
     },
 }

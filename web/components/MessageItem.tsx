@@ -69,6 +69,7 @@ export const MessageItem = memo(function MessageItem({
   onOpenAttachmentInCanvas,
   onOpenMessageInCanvas,
   onOpenImageInDesign,
+  onTweakImage,
   onRemoveImageBg,
 }: {
   message: Message;
@@ -86,6 +87,7 @@ export const MessageItem = memo(function MessageItem({
   onOpenAttachmentInCanvas?: (attachmentId: string) => void;
   onOpenMessageInCanvas?: (content: string) => void;
   onOpenImageInDesign?: (imageId: string, title?: string) => void;
+  onTweakImage?: (imageId: string, title?: string) => void;
   onRemoveImageBg?: (attachmentId: string) => void;
 }) {
   const { isRosey } = useTheme();
@@ -495,6 +497,7 @@ export const MessageItem = memo(function MessageItem({
             content={body}
             streaming={streaming}
             onOpenImageInDesign={!disabled ? onOpenImageInDesign : undefined}
+            onTweakImage={!disabled ? onTweakImage : undefined}
           />
         ) : streaming ? (
           isRosey ? (
@@ -527,20 +530,35 @@ export const MessageItem = memo(function MessageItem({
           </button>
 
           {(() => {
-            if (!body || disabled || !onOpenImageInDesign) return null;
+            if (!body || disabled || (!onOpenImageInDesign && !onTweakImage)) return null;
             const m = /!\[([^\]]*)\]\(\/api\/files\/([a-zA-Z0-9-]+)\)/.exec(body);
             if (!m) return null;
             const [, altText, imgId] = m;
             return (
-              <button
-                type="button"
-                onClick={() => onOpenImageInDesign(imgId, altText || undefined)}
-                title="Open generated image in the visual Design Canvas"
-                className="inline-flex items-center gap-1 rounded px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-alpine hover:bg-cab"
-              >
-                <Palette className="h-3 w-3" />
-                <span>Edit in Design</span>
-              </button>
+              <>
+                {onTweakImage && (
+                  <button
+                    type="button"
+                    onClick={() => onTweakImage(imgId, altText || undefined)}
+                    title="Edit this exact image with AI (isolated from chat history)"
+                    className="inline-flex items-center gap-1 rounded px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-cyan hover:bg-cab"
+                  >
+                    <WandSparkles className="h-3 w-3" />
+                    <span>Edit with AI</span>
+                  </button>
+                )}
+                {onOpenImageInDesign && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenImageInDesign(imgId, altText || undefined)}
+                    title="Open generated image in the visual Design Canvas"
+                    className="inline-flex items-center gap-1 rounded px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-alpine hover:bg-cab"
+                  >
+                    <Palette className="h-3 w-3" />
+                    <span>Edit in Design</span>
+                  </button>
+                )}
+              </>
             );
           })()}
 

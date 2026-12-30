@@ -146,6 +146,8 @@ class AuthStatusOut(BaseModel):
     searxng_enabled: bool
     app_name: str
     pending_requests_count: int = 0
+    max_context_tokens: int = 24_000
+    max_history_messages: int = 80
     user: UserOut | None = None
 
 
@@ -359,12 +361,17 @@ async def auth_status(
         )
         p_row = await p_cur.fetchone()
         pending_count = p_row["cnt"] if p_row else 0
+    is_admin = bool(user and user.is_admin)
     return AuthStatusOut(
         auth_mode=settings.auth_mode,
         needs_setup=needs_setup,
         searxng_enabled=settings.searxng_enabled,
         app_name=settings.app_name,
         pending_requests_count=pending_count,
+        max_context_tokens=(
+            settings.admin_max_context_tokens if is_admin else settings.guest_max_context_tokens
+        ),
+        max_history_messages=(120 if is_admin else settings.guest_max_history_messages),
         user=user,
     )
 

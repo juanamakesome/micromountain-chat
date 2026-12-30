@@ -227,6 +227,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify(data),
     }),
+  editImage: (data: { image_id: string; prompt: string; size?: string }) =>
+    request<Attachment>("/api/media/edit-image", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
 
   // --- Documents ---
   listDocuments: (opts?: { conversationId?: string | null; projectId?: string | null; q?: string }) => {
@@ -380,6 +385,8 @@ export interface StreamCallbacks {
     context_used_tokens?: number;
     context_limit_tokens?: number;
     trimmed_messages?: number;
+    included_messages?: number;
+    max_history_messages?: number;
   }) => void;
   onSources?: (sources: SearchSource[]) => void;
   onThinking?: (text: string) => void;

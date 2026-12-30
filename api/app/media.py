@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import io
+import json
 import os
 import re
 import tempfile
@@ -60,6 +61,12 @@ class ImageEngineTestOut(BaseModel):
 class GenerateImageRequest(BaseModel):
     prompt: str = Field(min_length=2, max_length=2000)
     size: str = Field(default="1024x1024", max_length=32)
+
+
+class EditImageRequest(BaseModel):
+    image_id: str = Field(min_length=1, max_length=128)
+    prompt: str = Field(min_length=2, max_length=2000)
+    size: str | None = Field(default=None, max_length=32)
 
 
 async def get_image_engine_config(db: aiosqlite.Connection) -> dict[str, Any]:
@@ -120,6 +127,7 @@ async def save_image_attachment(
     filename: str,
     content_type: str,
     data: bytes,
+    metadata: dict[str, Any] | None = None,
 ) -> AttachmentOut:
     cleaned = re.sub(r"[^a-zA-Z0-9._ -]+", "_", Path(filename).name).strip(" .")
     safe_name = (cleaned or "image.png")[:180]
@@ -140,15 +148,16 @@ async def save_image_attachment(
 
     now = utc_now()
     rel_path = f"{user_id}/{file_id}_{safe_name}"
+    meta_json = json.dumps(metadata) if metadata else None
     await db.execute(
         """
         INSERT INTO attachments (
             id, user_id, filename, content_type, size_bytes,
-            storage_path, extracted_text, created_at
+            storage_path, extracted_text, metadata_json, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, NULL, ?)
+        VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)
         """,
-        (file_id, user_id, safe_name, content_type, len(data), rel_path, now),
+        (file_id, user_id, safe_name, content_type, len(data), rel_path, meta_json, now),
     )
     await db.commit()
     return AttachmentOut(
@@ -399,6 +408,7 @@ async def generate_image_attachment(
             detail=f"Could not reach image engine: {exc}",
         ) from exc
 
+    norm_size = _normalize_image_size(size)
     slug = re.sub(r"[^a-zA-Z0-9]+", "-", prompt.strip().lower()).strip("-")[:40] or "generated"
     return await save_image_attachment(
         db,
@@ -406,6 +416,135 @@ async def generate_image_attachment(
         filename=f"{slug}.png",
         content_type="image/png",
         data=img_bytes,
+        metadata={
+            "mode": "generate",
+            "prompt": prompt.strip()[:1500],
+            "size": norm_size,
+        },
+    )
+
+
+async def edit_image_attachment(
+    db: aiosqlite.Connection,
+    *,
+    user_id: str,
+    image_id: str,
+    prompt: str,
+    size: str | None = None,
+) -> AttachmentOut:
+    cfg = await get_image_engine_config(db)
+    base_url = cfg["base_url"]
+    if not base_url:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No Image Generation engine is configured yet (Settings -> Engines).",
+        )
+
+    cur = await db.execute(
+        "SELECT filename, content_type, storage_path FROM attachments WHERE id = ? AND user_id = ?",
+        (image_id, user_id),
+    )
+    row = await cur.fetchone()
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source image not found")
+    if row["content_type"] not in IMAGE_MIME_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Attachment is not an image"
+        )
+
+    src_path = (settings.upload_path / row["storage_path"]).resolve()
+    root_path = settings.upload_path.resolve()
+    if root_path not in src_path.parents or not src_path.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Source image file missing"
+        )
+    src_bytes = src_path.read_bytes()
+
+    if base_url.endswith("/images/edits"):
+        endpoint = base_url
+    elif base_url.endswith("/images/generations"):
+        endpoint = f"{base_url[:-len('/images/generations')]}/images/edits"
+    else:
+        endpoint = f"{base_url}/images/edits"
+
+    headers: dict[str, str] = {}
+    if cfg["api_key"]:
+        headers["Authorization"] = f"Bearer {cfg['api_key']}"
+
+    norm_size = _normalize_image_size(size) if size and size.strip() else None
+    form_data: dict[str, str] = {
+        "prompt": prompt.strip(),
+        "n": "1",
+        "output_format": "png",
+    }
+    if norm_size:
+        form_data["size"] = norm_size
+    if cfg["model"]:
+        form_data["model"] = cfg["model"]
+
+    try:
+        async with _IMAGE_GEN_SEMAPHORE:
+            async with httpx.AsyncClient(timeout=180.0, follow_redirects=False) as client:
+                resp = await client.post(
+                    endpoint,
+                    headers=headers,
+                    data=form_data,
+                    files={"image": (row["filename"], src_bytes, row["content_type"])},
+                )
+                if resp.status_code >= 400:
+                    detail = resp.text[:300]
+                    raise HTTPException(
+                        status_code=status.HTTP_502_BAD_GATEWAY,
+                        detail=f"Image edit engine returned HTTP {resp.status_code}: {detail}",
+                    )
+                body = resp.json()
+                items = body.get("data") or []
+                if not items or not isinstance(items[0], dict):
+                    raise HTTPException(
+                        status_code=status.HTTP_502_BAD_GATEWAY,
+                        detail="Image edit engine returned no image data",
+                    )
+                first = items[0]
+                img_bytes: bytes | None = None
+                if first.get("b64_json"):
+                    img_bytes = base64.b64decode(first["b64_json"])
+                elif first.get("url"):
+                    img_url = str(first["url"])
+                    validate_provider_url(img_url)
+                    dl = await client.get(img_url)
+                    if dl.status_code == 200:
+                        img_bytes = dl.content
+                if not img_bytes:
+                    raise HTTPException(
+                        status_code=status.HTTP_502_BAD_GATEWAY,
+                        detail="Could not decode edited image",
+                    )
+                if len(img_bytes) > settings.max_upload_bytes:
+                    raise HTTPException(
+                        status_code=status.HTTP_502_BAD_GATEWAY,
+                        detail="Edited image exceeds maximum allowed file size",
+                    )
+    except HTTPException:
+        raise
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Could not reach image engine: {exc}",
+        ) from exc
+
+    slug = re.sub(r"[^a-zA-Z0-9]+", "-", prompt.strip().lower()).strip("-")[:36] or "edited"
+    return await save_image_attachment(
+        db,
+        user_id=user_id,
+        filename=f"{slug}-edit.png",
+        content_type="image/png",
+        data=img_bytes,
+        metadata={
+            "mode": "edit",
+            "prompt": prompt.strip()[:1500],
+            "source_image_id": image_id,
+            "size": norm_size or "source",
+        },
     )
 
 
@@ -524,6 +663,21 @@ async def generate_image_endpoint(
     return await generate_image_attachment(
         db,
         user_id=user.id,
+        prompt=body.prompt,
+        size=body.size,
+    )
+
+
+@router.post("/edit-image", response_model=AttachmentOut)
+async def edit_image_endpoint(
+    body: EditImageRequest,
+    user: UserOut = Depends(get_current_user),
+    db: aiosqlite.Connection = Depends(get_db),
+) -> AttachmentOut:
+    return await edit_image_attachment(
+        db,
+        user_id=user.id,
+        image_id=body.image_id,
         prompt=body.prompt,
         size=body.size,
     )

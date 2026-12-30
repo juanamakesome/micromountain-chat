@@ -180,6 +180,14 @@ export default function ChatPage() {
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [trimmedNotice, setTrimmedNotice] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
+  const [tweakImage, setTweakImage] = useState<{
+    imageId: string;
+    caption?: string;
+    steps: { id: string; prompt: string }[];
+  } | null>(null);
+  const [tweakPrompt, setTweakPrompt] = useState("");
+  const [tweakBusy, setTweakBusy] = useState(false);
+  const [tweakError, setTweakError] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1223,9 +1231,47 @@ export default function ChatPage() {
   const singleCleanEngine = enabledProviders.length === 1 && currentModels.length <= 1;
   const activeMemoryCount = memories.filter((m) => m.enabled).length;
 
-  const contextLimit = liveStatus?.context_length || 32768;
-  const contextRatio = Math.min(1, estContextTokens / contextLimit);
+  const rawModelContext = liveStatus?.context_length || 32768;
+  const userMaxContext = auth?.max_context_tokens || (isAdmin ? 128000 : 24000);
+  const contextLimit = Math.max(2048, Math.min(Math.floor(rawModelContext * 0.85), userMaxContext));
+  const maxHistoryMessages = auth?.max_history_messages || (isAdmin ? 120 : 80);
+  const activeMsgCount = Math.min(messages.length, maxHistoryMessages);
+  const effectiveTrimmed = Math.max(trimmedNotice, Math.max(0, messages.length - maxHistoryMessages));
+  const contextRatio = Math.min(1, Math.max(estContextTokens / contextLimit, messages.length / maxHistoryMessages));
   const formatTok = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`);
+
+  const handleOpenTweakImage = useCallback((imageId: string, caption?: string) => {
+    setTweakImage({ imageId, caption, steps: [{ id: imageId, prompt: "Original" }] });
+    setTweakPrompt("");
+    setTweakError(null);
+  }, []);
+
+  const handleRunTweakImage = useCallback(async () => {
+    if (!tweakImage || !tweakPrompt.trim() || tweakBusy) return;
+    const instruction = tweakPrompt.trim();
+    setTweakBusy(true);
+    setTweakError(null);
+    try {
+      const edited = await api.editImage({
+        image_id: tweakImage.imageId,
+        prompt: instruction,
+      });
+      setTweakImage((prev) =>
+        prev
+          ? {
+              ...prev,
+              imageId: edited.id,
+              steps: [...prev.steps, { id: edited.id, prompt: instruction }],
+            }
+          : null
+      );
+      setTweakPrompt("");
+    } catch (err) {
+      setTweakError(err instanceof Error ? err.message : "Image edit failed");
+    } finally {
+      setTweakBusy(false);
+    }
+  }, [tweakImage, tweakPrompt, tweakBusy]);
 
   const lastAsstIdx = (() => {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -1708,7 +1754,7 @@ export default function ChatPage() {
             )}
             {selectedProvider && (
               <span
-                title={`Estimated session context: ~${estContextTokens.toLocaleString()} / ${contextLimit.toLocaleString()} tokens`}
+                title={`Active chat window: ~${estContextTokens.toLocaleString()} / ${contextLimit.toLocaleString()} tokens · ${activeMsgCount} / ${maxHistoryMessages} messages (model max: ${Math.round(rawModelContext / 1024)}k)`}
                 className={`hidden rounded-lg border px-2 py-1.5 font-mono text-[10px] lg:inline ${
                   contextRatio >= 0.85
                     ? "border-danger/50 bg-danger/10 text-red-300"
@@ -1717,7 +1763,7 @@ export default function ChatPage() {
                       : "border-cab-edge bg-lcd text-muted"
                 }`}
               >
-                {formatTok(estContextTokens)} / {Math.round(contextLimit / 1024)}k
+                {formatTok(estContextTokens)} / {Math.round(contextLimit / 1000)}k · {activeMsgCount}/{maxHistoryMessages}m
               </span>
             )}
 
@@ -1825,11 +1871,13 @@ export default function ChatPage() {
         )}
 
         {/* Context trim notice */}
-        {trimmedNotice > 0 && (
-          <div className="flex items-center justify-center gap-2 border-b border-gold/30 bg-gold/10 px-3 py-1 font-mono text-[11px] text-gold">
+        {effectiveTrimmed > 0 && (
+          <div className="flex items-center justify-center gap-2 border-b border-gold/30 bg-gold/10 px-3 py-1 text-center font-mono text-[11px] text-gold">
             <span>
-              Trimmed {trimmedNotice} older {trimmedNotice === 1 ? "message" : "messages"} to stay
-              within context budget (history is still saved).
+              {effectiveTrimmed} older {effectiveTrimmed === 1 ? "message isn't" : "messages aren't"} in
+              active context (window: {maxHistoryMessages} msgs / {Math.round(contextLimit / 1000)}k
+              tokens). Full history is saved — pin key details in Project instructions or a Doc so
+              they stay in view.
             </span>
           </div>
         )}
@@ -1937,6 +1985,9 @@ export default function ChatPage() {
                     onOpenAttachmentInCanvas={handleOpenAttachmentInCanvas}
                     onOpenMessageInCanvas={handleOpenMessageInCanvas}
                     onOpenImageInDesign={handleOpenImageInDesign}
+                    onTweakImage={
+                      mediaStatus?.image_gen_enabled ? handleOpenTweakImage : undefined
+                    }
                     onRemoveImageBg={(id) => handleRemoveImageBg(id, false)}
                   />
                 ))
@@ -2374,6 +2425,136 @@ export default function ChatPage() {
         }
         onMemoriesChanged={() => refreshMemories(activeProjectId)}
       />
+
+      {tweakImage && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => !tweakBusy && setTweakImage(null)}
+        >
+          <div
+            className="mm-panel flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-cab-edge"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-cab-edge bg-cab px-4 py-2.5">
+              <div className="flex items-center gap-2">
+                <WandSparkles className="h-4 w-4 text-cyan" />
+                <span className="font-mono text-xs font-semibold uppercase tracking-wider text-ink">
+                  Edit Image with AI
+                </span>
+                <span className="hidden rounded bg-cyan/15 px-1.5 py-0.5 font-mono text-[10px] text-cyan sm:inline">
+                  Isolated · No chat context rot
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={tweakBusy}
+                onClick={() => setTweakImage(null)}
+                className="rounded p-1 text-muted hover:bg-cab-hi hover:text-ink disabled:opacity-40"
+                title="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
+              <div className="flex items-center justify-center overflow-hidden rounded-lg border border-cab-edge bg-lcd p-2">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={`/api/files/${tweakImage.imageId}`}
+                  alt={tweakImage.caption || "Image to edit"}
+                  className="max-h-[46vh] max-w-full rounded object-contain"
+                />
+              </div>
+
+              {tweakImage.steps.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-muted">
+                    Versions:
+                  </span>
+                  {tweakImage.steps.map((s, idx) => (
+                    <button
+                      key={`${s.id}-${idx}`}
+                      type="button"
+                      disabled={tweakBusy}
+                      onClick={() =>
+                        setTweakImage((prev) => (prev ? { ...prev, imageId: s.id } : null))
+                      }
+                      title={s.prompt}
+                      className={`rounded border px-2 py-0.5 font-mono text-[10px] transition ${
+                        tweakImage.imageId === s.id
+                          ? "border-cyan/60 bg-cyan/15 text-cyan"
+                          : "border-cab-edge bg-lcd text-muted hover:text-ink"
+                      }`}
+                    >
+                      {idx === 0 ? "Original" : `v${idx + 1}`}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label className="block font-mono text-[10px] uppercase tracking-wider text-muted">
+                  What should change? (keeps the current image as reference)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={tweakPrompt}
+                    disabled={tweakBusy}
+                    onChange={(e) => setTweakPrompt(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        handleRunTweakImage();
+                      }
+                    }}
+                    placeholder="e.g. Give him a glowing battleaxe and warmer torchlight..."
+                    className="flex-1 rounded-lg border border-cab-edge bg-lcd px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-cyan focus:outline-none"
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    disabled={tweakBusy || !tweakPrompt.trim()}
+                    onClick={handleRunTweakImage}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-cyan px-3.5 py-2 font-mono text-xs font-semibold uppercase tracking-wider text-room transition hover:brightness-110 disabled:opacity-40"
+                  >
+                    <Sparkles className={`h-3.5 w-3.5 ${tweakBusy ? "animate-spin" : ""}`} />
+                    <span>{tweakBusy ? "Editing..." : "Apply Edit"}</span>
+                  </button>
+                </div>
+                {tweakError && (
+                  <p className="font-mono text-xs text-red-400">{tweakError}</p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-cab-edge pt-2.5">
+                <button
+                  type="button"
+                  disabled={tweakBusy}
+                  onClick={() => {
+                    const id = tweakImage.imageId;
+                    const cap = tweakImage.caption;
+                    setTweakImage(null);
+                    handleOpenImageInDesign(id, cap);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-alpine/60 bg-alpine/10 px-3 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-alpine hover:bg-alpine hover:text-room"
+                >
+                  <Palette className="h-3.5 w-3.5" />
+                  <span>Open in Design</span>
+                </button>
+                <a
+                  href={`/api/files/${tweakImage.imageId}`}
+                  download
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-cab-edge bg-lcd px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-ink hover:border-alpine/70 hover:text-alpine"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Save PNG</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <CommandPalette
         open={paletteOpen}

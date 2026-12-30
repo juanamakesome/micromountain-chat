@@ -391,7 +391,8 @@ async def test_stale_model_fallback_context_trimming_and_chatgpt_import(
     assert _FakeAsyncClient.captured_payload["model"] == "glimmer15"
     meta = _parse_sse(res.text)[0][1]
     assert meta["model"] == "glimmer15"
-    assert meta["context_limit_tokens"] == 8192
+    assert meta["context_limit_tokens"] == int(8192 * 0.85)
+    assert meta["max_history_messages"] == 120
     assert meta["context_used_tokens"] > 0
 
     # Token-budget trimming drops older turns instead of overflowing

@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Code2, Copy, Download, ExternalLink, Eye, Palette } from "lucide-react";
+import { Check, Code2, Copy, Download, ExternalLink, Eye, Palette, Wand2 } from "lucide-react";
 import { isValidElement, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
@@ -124,10 +124,12 @@ export function Markdown({
   content,
   streaming = false,
   onOpenImageInDesign,
+  onTweakImage,
 }: {
   content: string;
   streaming?: boolean;
   onOpenImageInDesign?: (imageId: string, caption?: string) => void;
+  onTweakImage?: (imageId: string, caption?: string) => void;
 }) {
   return (
     <div className="prose-chat text-[15px] text-ink">
@@ -182,6 +184,21 @@ export function Markdown({
                   />
                 </a>
                 <span className="absolute right-2 top-2 flex items-center gap-1.5 opacity-90 transition md:opacity-0 md:group-hover/img:opacity-100">
+                  {fileId && onTweakImage && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onTweakImage(fileId, caption);
+                      }}
+                      title="Edit this exact image with AI (isolated from chat history)"
+                      className="inline-flex items-center gap-1 rounded-md border border-cyan/60 bg-cab/95 px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-cyan backdrop-blur-sm transition hover:bg-cyan hover:text-room"
+                    >
+                      <Wand2 className="h-3 w-3" />
+                      Edit with AI
+                    </button>
+                  )}
                   {fileId && onOpenImageInDesign && (
                     <button
                       type="button"

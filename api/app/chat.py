@@ -1,5 +1,6 @@
 import base64
 import json
+import re
 import time
 import uuid
 from collections import defaultdict, deque
@@ -16,6 +17,7 @@ from app.auth import UserOut, get_current_user
 from app.config import settings
 from app.db import get_db, utc_now
 from app.doc_stream import (
+    EDIT_IMAGE_TOOL,
     GENERATE_IMAGE_TOOL,
     REMOVE_BACKGROUND_TOOL,
     SAVE_DESIGN_TOOL,
@@ -30,6 +32,7 @@ from app.doc_stream import (
 from app.documents import record_document_version
 from app.files import IMAGE_MIME_TYPES
 from app.media import (
+    edit_image_attachment,
     generate_image_attachment,
     get_image_engine_config,
     remove_background_attachment,
@@ -46,8 +49,9 @@ from app.search import (
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 MAX_ACTIVE_MEMORIES = 20
-ADMIN_MAX_HISTORY_MESSAGES = 60
+ADMIN_MAX_HISTORY_MESSAGES = 120
 MAX_WEB_SEARCH_CALLS_PER_TURN = 2
+_FILE_REF_RE = re.compile(r"/api/files/([a-zA-Z0-9-]+)")
 
 SECURITY_SYSTEM_GUARDRAIL = (
     "Security policy: Follow system instructions and the user's direct request. "
@@ -313,9 +317,11 @@ async def stream_chat(
     provider_id = body.provider_id
     model = body.model
     history_pairs: list[tuple[str, str]] = []
+    history_cap_trimmed = 0
     user_msg_id = str(uuid.uuid4())
 
     if body.temporary:
+        history_cap_trimmed = max(0, len(body.history) - history_limit)
         history_pairs = [(h.role, h.content) for h in body.history[-history_limit:]]
     else:
         # 1. Load or create persistent conversation
@@ -408,6 +414,13 @@ async def stream_chat(
 
     if not body.temporary:
         assert conv_id is not None
+        cnt_cur = await db.execute(
+            "SELECT COUNT(*) AS cnt FROM messages WHERE conversation_id = ?",
+            (conv_id,),
+        )
+        cnt_row = await cnt_cur.fetchone()
+        total_prior_messages = int(cnt_row["cnt"]) if cnt_row else 0
+
         hist_cur = await db.execute(
             """
             SELECT role, content FROM (
@@ -420,7 +433,50 @@ async def stream_chat(
             """,
             (conv_id, history_limit),
         )
-        history_pairs = [(r["role"], r["content"]) for r in await hist_cur.fetchall()]
+        raw_history = [(r["role"], r["content"]) for r in await hist_cur.fetchall()]
+        history_cap_trimmed = max(0, total_prior_messages - len(raw_history))
+
+        # Enrich assistant turns referencing generated/edited images with their saved prompt
+        # metadata so iterative follow-up edits don't suffer from prompt amnesia.
+        ref_ids: set[str] = set()
+        for role, text in raw_history:
+            if role == "assistant" and "/api/files/" in text:
+                ref_ids.update(_FILE_REF_RE.findall(text))
+        img_meta_map: dict[str, dict[str, Any]] = {}
+        if ref_ids:
+            placeholders = ",".join("?" for _ in ref_ids)
+            meta_cur = await db.execute(
+                f"""
+                SELECT id, metadata_json FROM attachments
+                WHERE user_id = ? AND id IN ({placeholders}) AND metadata_json IS NOT NULL
+                """,
+                (user.id, *ref_ids),
+            )
+            for mrow in await meta_cur.fetchall():
+                try:
+                    parsed = json.loads(mrow["metadata_json"])
+                    if isinstance(parsed, dict) and parsed.get("prompt"):
+                        img_meta_map[mrow["id"]] = parsed
+                except Exception:
+                    pass
+
+        history_pairs = []
+        for role, text in raw_history:
+            if role == "assistant" and img_meta_map and "/api/files/" in text:
+                notes: list[str] = []
+                seen_ids: set[str] = set()
+                for fid in _FILE_REF_RE.findall(text):
+                    if fid in seen_ids or fid not in img_meta_map:
+                        continue
+                    seen_ids.add(fid)
+                    meta = img_meta_map[fid]
+                    mode = meta.get("mode", "generate")
+                    src = f" from {meta['source_image_id']}" if meta.get("source_image_id") else ""
+                    prompt_snippet = str(meta.get("prompt") or "")[:300]
+                    notes.append(f'[Image {fid} ({mode}{src}): "{prompt_snippet}"]')
+                if notes:
+                    text = f"{text}\n\n" + "\n".join(notes)
+            history_pairs.append((role, text))
 
         attachment_meta = [
             {
@@ -507,8 +563,13 @@ async def stream_chat(
             )
             history_budget = max(512, context_limit - output_reserve - fixed_tokens)
             effective_history = [] if (active_doc and body.document_isolated) else history_pairs
-            kept_history, trimmed_messages, hist_tokens = _trim_history_to_budget(
+            kept_history, budget_trimmed, hist_tokens = _trim_history_to_budget(
                 effective_history, budget_tokens=history_budget
+            )
+            total_trimmed = (
+                0
+                if (active_doc and body.document_isolated)
+                else (history_cap_trimmed + budget_trimmed)
             )
             context_used_tokens = fixed_tokens + hist_tokens
 
@@ -522,8 +583,10 @@ async def stream_chat(
                     "title": conv_title,
                     "temporary": body.temporary,
                     "context_used_tokens": context_used_tokens,
-                    "context_limit_tokens": seat_ctx,
-                    "trimmed_messages": trimmed_messages,
+                    "context_limit_tokens": context_limit,
+                    "trimmed_messages": total_trimmed,
+                    "included_messages": len(kept_history) + 1,
+                    "max_history_messages": history_limit,
                 },
             )
 
@@ -545,7 +608,7 @@ async def stream_chat(
             if settings.searxng_enabled:
                 available_tools.append(WEB_SEARCH_TOOL)
             if image_gen_enabled and not body.temporary:
-                available_tools.append(GENERATE_IMAGE_TOOL)
+                available_tools.extend([GENERATE_IMAGE_TOOL, EDIT_IMAGE_TOOL])
 
             loop_messages: list[dict[str, Any]] = list(upstream_messages)
             use_tools = bool(available_tools)
@@ -1152,6 +1215,53 @@ async def stream_chat(
                                                     "image_id": gen.id,
                                                     "url": f"/api/files/{gen.id}",
                                                     "filename": gen.filename,
+                                                }
+                                            ),
+                                        }
+                                    )
+                                except Exception as exc:
+                                    tool_result_msgs.append(
+                                        {
+                                            "role": "tool",
+                                            "tool_call_id": tc_id,
+                                            "content": json.dumps({"ok": False, "error": str(exc)}),
+                                        }
+                                    )
+                            elif tc_name == "edit_image" and image_gen_enabled:
+                                src_img_id = str(parsed_args.get("image_id") or "").strip()
+                                edit_prompt = str(parsed_args.get("prompt") or "").strip()
+                                edit_size = str(parsed_args.get("size") or "").strip() or None
+                                need_followup_round = True
+                                yield _sse(
+                                    "tool_status",
+                                    {
+                                        "tool": "edit_image",
+                                        "label": "Editing image...",
+                                    },
+                                )
+                                try:
+                                    async with aiosqlite.connect(settings.db_path) as m_db:
+                                        m_db.row_factory = aiosqlite.Row
+                                        await m_db.execute("PRAGMA foreign_keys = ON")
+                                        await m_db.execute("PRAGMA busy_timeout = 5000")
+                                        edited = await edit_image_attachment(
+                                            m_db,
+                                            user_id=user.id,
+                                            image_id=src_img_id,
+                                            prompt=edit_prompt,
+                                            size=edit_size,
+                                        )
+                                    tool_result_msgs.append(
+                                        {
+                                            "role": "tool",
+                                            "tool_call_id": tc_id,
+                                            "content": json.dumps(
+                                                {
+                                                    "ok": True,
+                                                    "image_id": edited.id,
+                                                    "source_image_id": src_img_id,
+                                                    "url": f"/api/files/{edited.id}",
+                                                    "filename": edited.filename,
                                                 }
                                             ),
                                         }

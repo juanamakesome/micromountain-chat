@@ -25,6 +25,8 @@ export interface AuthStatus {
   searxng_enabled: boolean;
   app_name: string;
   pending_requests_count?: number;
+  max_context_tokens?: number;
+  max_history_messages?: number;
   user: User | null;
 }
 
