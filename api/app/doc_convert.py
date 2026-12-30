@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+import zipfile
 from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
@@ -21,6 +22,21 @@ XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 MAX_DOC_IMPORT_CHARS = 250_000
 MAX_SHEET_ROWS = 5_000
 MAX_SHEET_COLS = 100
+MAX_OFFICE_UNCOMPRESSED_BYTES = 100 * 1024 * 1024  # 100 MB decompression bomb guard
+
+
+def validate_zip_uncompressed_size(
+    data: bytes, max_bytes: int = MAX_OFFICE_UNCOMPRESSED_BYTES
+) -> None:
+    """Reject ZIP-based archives (.docx, .xlsx, .zip) whose uncompressed size exceeds max_bytes."""
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        total = 0
+        for info in zf.infolist():
+            total += max(0, info.file_size)
+            if total > max_bytes:
+                raise ValueError(
+                    f"Archive uncompressed size exceeds {max_bytes // (1024 * 1024)} MB limit"
+                )
 
 # Replace common typographic Unicode punctuation so core PDF fonts render crisply everywhere
 _PDF_CHAR_MAP = str.maketrans(
@@ -109,6 +125,7 @@ def _trim_empty_grid(rows: list[list[str]]) -> list[list[str]]:
 def parse_xlsx_to_csv(data: bytes) -> str:
     from openpyxl import load_workbook
 
+    validate_zip_uncompressed_size(data)
     wb = load_workbook(io.BytesIO(data), data_only=True, read_only=True)
     try:
         chosen = None
@@ -141,6 +158,7 @@ def parse_xlsx_to_markdown(data: bytes, max_chars: int = 50_000) -> str:
     """Extract all non-empty sheets of an Excel workbook as readable text for chat context."""
     from openpyxl import load_workbook
 
+    validate_zip_uncompressed_size(data)
     wb = load_workbook(io.BytesIO(data), data_only=True, read_only=True)
     parts: list[str] = []
     try:
@@ -248,6 +266,8 @@ def parse_docx_to_markdown(
 ) -> str:
     from docx import Document
     from docx.oxml.table import CT_Tbl
+
+    validate_zip_uncompressed_size(data)
     from docx.oxml.text.paragraph import CT_P
     from docx.table import Table
     from docx.text.paragraph import Paragraph

@@ -12,11 +12,13 @@ from pydantic import BaseModel
 
 from app.auth import UserOut, get_current_user
 from app.db import get_db, utc_now
+from app.doc_convert import validate_zip_uncompressed_size
 from app.providers import get_accessible_provider, probe_provider_seat, provider_headers
 
 router = APIRouter(prefix="/api/import", tags=["import"])
 
 MAX_IMPORT_BYTES = 50 * 1024 * 1024  # 50 MB
+MAX_IMPORT_UNCOMPRESSED_BYTES = 200 * 1024 * 1024  # 200 MB zip-bomb guard
 
 
 class ImportResultOut(BaseModel):
@@ -88,6 +90,7 @@ def parse_chatgpt_export(filename: str, data: bytes) -> list[dict[str, Any]]:
     convs: list[dict[str, Any]] = []
     if lower.endswith(".zip") or data[:2] == b"PK":
         try:
+            validate_zip_uncompressed_size(data, max_bytes=MAX_IMPORT_UNCOMPRESSED_BYTES)
             with zipfile.ZipFile(io.BytesIO(data)) as zf:
                 names = sorted(zf.namelist())
                 json_names = [
@@ -104,6 +107,10 @@ def parse_chatgpt_export(filename: str, data: bytes) -> list[dict[str, Any]]:
                     parsed = json.loads(zf.read(name))
                     if isinstance(parsed, list):
                         convs.extend(c for c in parsed if isinstance(c, dict))
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=str(exc)
+            ) from exc
         except zipfile.BadZipFile as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid ZIP archive"

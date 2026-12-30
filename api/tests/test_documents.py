@@ -789,3 +789,18 @@ async def test_multi_turn_web_search_and_save_design_and_image_engine(
     )
     assert gen.status_code == 200
     assert gen.json()["is_image"] is True
+
+
+def test_zip_decompression_bomb_guard() -> None:
+    import zipfile
+
+    from app.doc_convert import validate_zip_uncompressed_size
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("big.txt", b"A" * 10_000)
+    raw = buf.getvalue()
+
+    validate_zip_uncompressed_size(raw, max_bytes=20_000)
+    with pytest.raises(ValueError, match="exceeds"):
+        validate_zip_uncompressed_size(raw, max_bytes=5_000)

@@ -106,7 +106,7 @@ async def _check_sidecar_healthy(url: str) -> bool:
     if not url:
         return False
     try:
-        async with httpx.AsyncClient(timeout=2.0) as client:
+        async with httpx.AsyncClient(timeout=2.0, follow_redirects=False) as client:
             resp = await client.get(f"{url}/health")
             return resp.status_code == 200
     except Exception:
@@ -274,7 +274,7 @@ async def remove_background_attachment(
     sidecar = _media_sidecar_url()
     if sidecar:
         try:
-            async with httpx.AsyncClient(timeout=60.0) as client:
+            async with httpx.AsyncClient(timeout=60.0, follow_redirects=False) as client:
                 resp = await client.post(
                     f"{sidecar}/remove-bg",
                     files={"file": (row["filename"], raw_bytes, row["content_type"])},
@@ -293,7 +293,15 @@ async def remove_background_attachment(
         out_png = await asyncio.to_thread(_run_local_rembg, raw_bytes)
 
     if out_png is None:
-        out_png = await asyncio.to_thread(_basic_border_cutout, raw_bytes)
+        from PIL import Image
+
+        try:
+            out_png = await asyncio.to_thread(_basic_border_cutout, raw_bytes)
+        except Image.DecompressionBombError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Image dimensions exceed safety limit",
+            ) from exc
 
     stem = Path(row["filename"]).stem or "image"
     return await save_image_attachment(
@@ -377,6 +385,11 @@ async def generate_image_attachment(
                     raise HTTPException(
                         status_code=status.HTTP_502_BAD_GATEWAY,
                         detail="Could not decode generated image",
+                    )
+                if len(img_bytes) > settings.max_upload_bytes:
+                    raise HTTPException(
+                        status_code=status.HTTP_502_BAD_GATEWAY,
+                        detail="Generated image exceeds maximum allowed file size",
                     )
     except HTTPException:
         raise
