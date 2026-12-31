@@ -277,6 +277,29 @@ EDIT_IMAGE_TOOL: dict[str, Any] = {
     },
 }
 
+SEARCH_KNOWLEDGE_TOOL: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": "search_knowledge",
+        "description": (
+            "Search the user's indexed uploaded documents and Project Knowledge Base for specific "
+            "sections, facts, numbers, tables, or quotes. Use this when you need additional "
+            "passages beyond what was already retrieved, or want to look up a specific term, "
+            "section, or page in a large document."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Focused search query (keywords, section title, or question).",
+                },
+            },
+            "required": ["query"],
+        },
+    },
+}
+
 
 def _clamp(val: Any, lo: float, hi: float, default: float) -> float:
     try:

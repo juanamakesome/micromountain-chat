@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BookOpen,
   Brain,
   Check,
   ChevronDown,
@@ -383,50 +384,83 @@ export const MessageItem = memo(function MessageItem({
         )}
       </div>
 
-      {message.sources && message.sources.length > 0 && (
-        <div
-          className={
-            isRosey
-              ? "overflow-hidden rounded-2xl border border-[#cde9de] bg-[#effaf5]/75"
-              : "rounded-lg border border-cab-edge bg-cab/70"
-          }
-        >
-          <button
-            type="button"
-            onClick={() => setShowSources((v) => !v)}
-            className="rosey-row-btn flex w-full items-center gap-2 px-3 py-2 text-left font-mono text-xs text-cyan hover:brightness-110"
+      {message.sources && message.sources.length > 0 && (() => {
+        const knowledgeCount = message.sources.filter((s) => s.kind === "knowledge").length;
+        const webCount = message.sources.length - knowledgeCount;
+        const headerLabel =
+          knowledgeCount > 0 && webCount > 0
+            ? isRosey
+              ? `Sources (${knowledgeCount} docs · ${webCount} web)`
+              : `SOURCES (${knowledgeCount} DOCS · ${webCount} WEB)`
+            : knowledgeCount > 0
+              ? isRosey
+                ? `Knowledge Sources (${knowledgeCount})`
+                : `KNOWLEDGE SOURCES (${knowledgeCount})`
+              : isRosey
+                ? `Web Sources (${webCount})`
+                : `WEB SOURCES (${webCount})`;
+        const HeaderIcon =
+          knowledgeCount > 0 && webCount === 0
+            ? BookOpen
+            : isRosey
+              ? Shell
+              : Globe;
+        return (
+          <div
+            className={
+              isRosey
+                ? "overflow-hidden rounded-2xl border border-[#cde9de] bg-[#effaf5]/75"
+                : "rounded-lg border border-cab-edge bg-cab/70"
+            }
           >
-            {isRosey ? <Shell className="h-3.5 w-3.5" /> : <Globe className="h-3.5 w-3.5" />}
-            <span>{isRosey ? `Web Sources (${message.sources.length})` : `WEB SOURCES (${message.sources.length})`}</span>
-            {showSources ? (
-              <ChevronDown className="ml-auto h-3.5 w-3.5 text-muted" />
-            ) : (
-              <ChevronRight className="ml-auto h-3.5 w-3.5 text-muted" />
+            <button
+              type="button"
+              onClick={() => setShowSources((v) => !v)}
+              className="rosey-row-btn flex w-full items-center gap-2 px-3 py-2 text-left font-mono text-xs text-cyan hover:brightness-110"
+            >
+              <HeaderIcon className="h-3.5 w-3.5" />
+              <span>{headerLabel}</span>
+              {showSources ? (
+                <ChevronDown className="ml-auto h-3.5 w-3.5 text-muted" />
+              ) : (
+                <ChevronRight className="ml-auto h-3.5 w-3.5 text-muted" />
+              )}
+            </button>
+            {showSources && (
+              <div className="space-y-1.5 border-t border-cab-edge px-3 py-2.5">
+                {message.sources.map((src, i) => {
+                  const isKnowledge = src.kind === "knowledge";
+                  return (
+                    <a
+                      key={`${src.url}-${src.locator || ""}-${i}`}
+                      href={src.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block rounded-xl border border-cab-edge/80 bg-lcd p-2.5 text-xs transition hover:border-cyan/60"
+                    >
+                      <div className="flex items-center gap-1.5 font-medium text-cyan">
+                        {isKnowledge ? (
+                          <FileText className="h-3.5 w-3.5 shrink-0 text-alpine" />
+                        ) : null}
+                        <span className="truncate">{src.title}</span>
+                        {src.locator && (
+                          <span className="shrink-0 rounded border border-cab-edge bg-cab px-1.5 py-0.5 font-mono text-[10px] text-muted">
+                            {src.locator}
+                          </span>
+                        )}
+                        <ExternalLink className="ml-auto h-3 w-3 shrink-0" />
+                      </div>
+                      {src.snippet && (
+                        <p className="mt-1 line-clamp-2 text-muted">{src.snippet}</p>
+                      )}
+                    </a>
+                  );
+                })}
+              </div>
             )}
-          </button>
-          {showSources && (
-            <div className="space-y-1.5 border-t border-cab-edge px-3 py-2.5">
-              {message.sources.map((src, i) => (
-                <a
-                  key={`${src.url}-${i}`}
-                  href={src.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="block rounded-xl border border-cab-edge/80 bg-lcd p-2.5 text-xs transition hover:border-cyan/60"
-                >
-                  <div className="flex items-center gap-1.5 font-medium text-cyan">
-                    <span className="truncate">{src.title}</span>
-                    <ExternalLink className="h-3 w-3 shrink-0" />
-                  </div>
-                  {src.snippet && (
-                    <p className="mt-1 line-clamp-2 text-muted">{src.snippet}</p>
-                  )}
-                </a>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+          </div>
+        );
+      })()}
 
       {canInspectThinking && thinking ? (
         <div

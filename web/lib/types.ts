@@ -121,6 +121,9 @@ export interface Attachment {
   size_bytes: number;
   is_image: boolean;
   has_text?: boolean;
+  index_status?: "none" | "indexing" | "ready" | "failed" | string;
+  chunk_count?: number;
+  extracted_chars?: number;
   created_at?: string;
 }
 
@@ -128,6 +131,8 @@ export interface SearchSource {
   title: string;
   url: string;
   snippet: string;
+  kind?: "web" | "knowledge";
+  locator?: string | null;
 }
 
 export interface MessageStats {

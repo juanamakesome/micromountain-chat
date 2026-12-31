@@ -133,9 +133,49 @@ CREATE TABLE IF NOT EXISTS attachments (
     size_bytes INTEGER NOT NULL,
     storage_path TEXT NOT NULL,
     extracted_text TEXT,
+    metadata_json TEXT,
+    index_status TEXT NOT NULL DEFAULT 'none',
+    chunk_count INTEGER NOT NULL DEFAULT 0,
+    content_hash TEXT,
+    extracted_chars INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_attachments_user ON attachments(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS project_files (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    attachment_id TEXT NOT NULL REFERENCES attachments(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, attachment_id)
+);
+CREATE INDEX IF NOT EXISTS idx_project_files_project ON project_files(project_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_project_files_attachment ON project_files(attachment_id);
+
+CREATE TABLE IF NOT EXISTS knowledge_chunks (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    attachment_id TEXT NOT NULL REFERENCES attachments(id) ON DELETE CASCADE,
+    chunk_index INTEGER NOT NULL,
+    locator TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL,
+    token_count INTEGER NOT NULL DEFAULT 0,
+    embedding BLOB,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_att
+    ON knowledge_chunks(attachment_id, chunk_index ASC);
+CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_user
+    ON knowledge_chunks(user_id, attachment_id);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_chunks_fts USING fts5(
+    content,
+    locator,
+    filename,
+    chunk_id UNINDEXED,
+    user_id UNINDEXED,
+    attachment_id UNINDEXED,
+    tokenize='porter unicode61'
+);
 
 CREATE TABLE IF NOT EXISTS documents (
     id TEXT PRIMARY KEY,
@@ -247,6 +287,20 @@ async def _migrate_schema_if_needed(db: aiosqlite.Connection) -> None:
     att_cols = {row[1] for row in await att_cur.fetchall()}
     if att_cols and "metadata_json" not in att_cols:
         await db.execute("ALTER TABLE attachments ADD COLUMN metadata_json TEXT")
+    if att_cols and "index_status" not in att_cols:
+        await db.execute(
+            "ALTER TABLE attachments ADD COLUMN index_status TEXT NOT NULL DEFAULT 'none'"
+        )
+    if att_cols and "chunk_count" not in att_cols:
+        await db.execute(
+            "ALTER TABLE attachments ADD COLUMN chunk_count INTEGER NOT NULL DEFAULT 0"
+        )
+    if att_cols and "content_hash" not in att_cols:
+        await db.execute("ALTER TABLE attachments ADD COLUMN content_hash TEXT")
+    if att_cols and "extracted_chars" not in att_cols:
+        await db.execute(
+            "ALTER TABLE attachments ADD COLUMN extracted_chars INTEGER NOT NULL DEFAULT 0"
+        )
 
     doc_sql_cur = await db.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'documents'"

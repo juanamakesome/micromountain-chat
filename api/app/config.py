@@ -47,6 +47,17 @@ class Settings(BaseSettings):
     guardrail_base_url: str = ""
     guardrail_injection_threshold: float = 0.5
 
+    # Optional RAG sidecars (llama.cpp embed-server & rerank-server)
+    embed_base_url: str = ""
+    rerank_base_url: str = ""
+    rag_inline_char_limit: int = 12_000
+    rag_max_extract_chars: int = 1_500_000
+    rag_chunk_chars: int = 1_800
+    rag_chunk_overlap_chars: int = 260
+    rag_top_k_admin: int = 8
+    rag_top_k_guest: int = 5
+    rag_min_rerank_score: float = -2.0
+
     # Optional media sidecar (background removal) & image generation server
     media_service_url: str = ""
     image_gen_base_url: str = ""
@@ -79,6 +90,14 @@ class Settings(BaseSettings):
     @property
     def guardrail_enabled(self) -> bool:
         return bool(self.guardrail_base_url.strip())
+
+    @property
+    def embed_enabled(self) -> bool:
+        return bool(self.embed_base_url.strip())
+
+    @property
+    def rerank_enabled(self) -> bool:
+        return bool(self.rerank_base_url.strip())
 
 
 settings = Settings()

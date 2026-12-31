@@ -1,5 +1,6 @@
 import logging
 import re
+from typing import Literal
 from urllib.parse import urlparse
 
 import httpx
@@ -18,6 +19,8 @@ class SearchSource(BaseModel):
     title: str
     url: str
     snippet: str
+    kind: Literal["web", "knowledge"] = "web"
+    locator: str | None = None
 
 
 def _clean_text(text: str, max_len: int) -> str:

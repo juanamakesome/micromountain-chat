@@ -1,4 +1,3 @@
-import io
 import mimetypes
 import os
 import re
@@ -14,11 +13,11 @@ from pydantic import BaseModel
 from app.auth import UserOut, get_current_user
 from app.config import settings
 from app.db import get_db, utc_now
-from app.doc_convert import (
-    DOCX_MIME,
-    XLSX_MIME,
-    parse_docx_to_markdown,
-    parse_xlsx_to_markdown,
+from app.rag import (
+    compute_content_hash,
+    delete_attachment_chunks,
+    extract_document_sections,
+    index_attachment,
 )
 
 router = APIRouter(prefix="/api/files", tags=["files"])
@@ -72,6 +71,9 @@ class AttachmentOut(BaseModel):
     size_bytes: int
     is_image: bool
     has_text: bool
+    index_status: str = "none"
+    chunk_count: int = 0
+    extracted_chars: int = 0
     created_at: str
 
 
@@ -82,49 +84,18 @@ def _sanitize_filename(name: str | None) -> str:
 
 
 def _extract_text(filename: str, content_type: str, data: bytes) -> str | None:
-    ext = Path(filename).suffix.lower()
-    if content_type == "application/pdf" or ext == ".pdf":
-        try:
-            from pypdf import PdfReader
-
-            reader = PdfReader(io.BytesIO(data))
-            parts = [page.extract_text() or "" for page in reader.pages]
-            text = "\n\n".join(p.strip() for p in parts if p.strip()).strip()
-            return text[:MAX_EXTRACTED_CHARS] if text else None
-        except Exception:
-            return None
-
-    if content_type == DOCX_MIME or ext == ".docx":
-        try:
-            text = parse_docx_to_markdown(data, max_chars=MAX_EXTRACTED_CHARS)
-            return text if text else None
-        except Exception:
-            return None
-
-    if content_type == XLSX_MIME or ext == ".xlsx":
-        try:
-            text = parse_xlsx_to_markdown(data, max_chars=MAX_EXTRACTED_CHARS)
-            return text if text else None
-        except Exception:
-            return None
-
-    if (
-        content_type.startswith("text/")
-        or content_type
-        in (
-            "application/json",
-            "application/xml",
-            "application/javascript",
-        )
-        or ext in TEXT_EXTENSIONS
-    ):
-        text = data.decode("utf-8", errors="replace").strip()
-        return text[:MAX_EXTRACTED_CHARS] if text else None
-
-    return None
+    full_text, _ = extract_document_sections(
+        filename,
+        content_type,
+        data,
+        text_extensions=TEXT_EXTENSIONS,
+        max_chars=MAX_EXTRACTED_CHARS,
+    )
+    return full_text
 
 
 def _row_to_attachment(row: aiosqlite.Row) -> AttachmentOut:
+    keys = row.keys()
     return AttachmentOut(
         id=row["id"],
         filename=row["filename"],
@@ -132,15 +103,21 @@ def _row_to_attachment(row: aiosqlite.Row) -> AttachmentOut:
         size_bytes=row["size_bytes"],
         is_image=row["content_type"] in IMAGE_MIME_TYPES,
         has_text=bool(row["extracted_text"]),
+        index_status=(
+            row["index_status"] if "index_status" in keys and row["index_status"] else "none"
+        ),
+        chunk_count=int(row["chunk_count"] or 0) if "chunk_count" in keys else 0,
+        extracted_chars=int(row["extracted_chars"] or 0) if "extracted_chars" in keys else 0,
         created_at=row["created_at"],
     )
 
 
-@router.post("", response_model=AttachmentOut, status_code=status.HTTP_201_CREATED)
-async def upload_file(
-    file: UploadFile = File(...),
-    user: UserOut = Depends(get_current_user),
-    db: aiosqlite.Connection = Depends(get_db),
+async def store_uploaded_file(
+    db: aiosqlite.Connection,
+    *,
+    user: UserOut,
+    file: UploadFile,
+    force_index: bool = False,
 ) -> AttachmentOut:
     filename = _sanitize_filename(file.filename)
     data = await file.read(settings.max_upload_bytes + 1)
@@ -175,21 +152,66 @@ async def upload_file(
             os.unlink(tmp_path)
         raise
 
-    extracted_text = _extract_text(filename, content_type, data)
+    full_text, sections = extract_document_sections(
+        filename,
+        content_type,
+        data,
+        text_extensions=TEXT_EXTENSIONS,
+    )
+    extracted_chars = len(full_text) if full_text else 0
+    extracted_text = full_text[:MAX_EXTRACTED_CHARS] if full_text else None
+    content_hash = compute_content_hash(data)
     now = utc_now()
     rel_path = f"{user.id}/{file_id}_{filename}"
+
+    should_index = bool(sections) and (
+        force_index or extracted_chars > settings.rag_inline_char_limit
+    )
+    initial_status = "indexing" if should_index else "none"
 
     await db.execute(
         """
         INSERT INTO attachments (
             id, user_id, filename, content_type, size_bytes,
-            storage_path, extracted_text, created_at
+            storage_path, extracted_text, index_status, chunk_count,
+            content_hash, extracted_chars, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
         """,
-        (file_id, user.id, filename, content_type, len(data), rel_path, extracted_text, now),
+        (
+            file_id,
+            user.id,
+            filename,
+            content_type,
+            len(data),
+            rel_path,
+            extracted_text,
+            initial_status,
+            content_hash,
+            extracted_chars,
+            now,
+        ),
     )
     await db.commit()
+
+    index_status = initial_status
+    chunk_count = 0
+    if should_index:
+        try:
+            index_status, chunk_count = await index_attachment(
+                db,
+                user_id=user.id,
+                attachment_id=file_id,
+                filename=filename,
+                sections=sections,
+            )
+        except Exception:
+            index_status = "failed"
+            await db.execute(
+                "UPDATE attachments SET index_status = 'failed' WHERE id = ?",
+                (file_id,),
+            )
+            await db.commit()
 
     return AttachmentOut(
         id=file_id,
@@ -198,8 +220,20 @@ async def upload_file(
         size_bytes=len(data),
         is_image=content_type in IMAGE_MIME_TYPES,
         has_text=bool(extracted_text),
+        index_status=index_status,
+        chunk_count=chunk_count,
+        extracted_chars=extracted_chars,
         created_at=now,
     )
+
+
+@router.post("", response_model=AttachmentOut, status_code=status.HTTP_201_CREATED)
+async def upload_file(
+    file: UploadFile = File(...),
+    user: UserOut = Depends(get_current_user),
+    db: aiosqlite.Connection = Depends(get_db),
+) -> AttachmentOut:
+    return await store_uploaded_file(db, user=user, file=file, force_index=False)
 
 
 @router.get("", response_model=list[AttachmentOut])
@@ -259,6 +293,7 @@ async def delete_file(
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
 
+    await delete_attachment_chunks(db, file_id)
     await db.execute("DELETE FROM attachments WHERE id = ? AND user_id = ?", (file_id, user.id))
     await db.commit()
 

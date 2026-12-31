@@ -182,6 +182,23 @@ export const api = {
     }
   ) => request<Project>(`/api/projects/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteProject: (id: string) => request<void>(`/api/projects/${id}`, { method: "DELETE" }),
+  listProjectFiles: (projectId: string) =>
+    request<Attachment[]>(`/api/projects/${projectId}/files`),
+  uploadProjectFile: (projectId: string, file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request<Attachment>(`/api/projects/${projectId}/files`, {
+      method: "POST",
+      body: fd,
+    });
+  },
+  linkProjectFile: (projectId: string, attachmentId: string) =>
+    request<Attachment>(`/api/projects/${projectId}/files/link`, {
+      method: "POST",
+      body: JSON.stringify({ attachment_id: attachmentId }),
+    }),
+  removeProjectFile: (projectId: string, fileId: string) =>
+    request<void>(`/api/projects/${projectId}/files/${fileId}`, { method: "DELETE" }),
 
   // --- Memories ---
   listMemories: (projectId?: string | null) => {
