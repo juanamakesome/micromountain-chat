@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     # Optional SearXNG web search
     searxng_base_url: str = ""
 
+    # Optional MOBIUS-1 Flash guardrail/decision sidecar (/v1/systemone)
+    guardrail_base_url: str = ""
+    guardrail_injection_threshold: float = 0.5
+
     # Optional media sidecar (background removal) & image generation server
     media_service_url: str = ""
     image_gen_base_url: str = ""
@@ -71,6 +75,10 @@ class Settings(BaseSettings):
     @property
     def searxng_enabled(self) -> bool:
         return bool(self.searxng_base_url.strip())
+
+    @property
+    def guardrail_enabled(self) -> bool:
+        return bool(self.guardrail_base_url.strip())
 
 
 settings = Settings()
