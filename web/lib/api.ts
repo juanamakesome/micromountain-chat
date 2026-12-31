@@ -220,6 +220,17 @@ export const api = {
     return request<Attachment>("/api/files", { method: "POST", body: fd });
   },
   deleteFile: (id: string) => request<void>(`/api/files/${id}`, { method: "DELETE" }),
+  listGlobalKnowledgeFiles: () => request<Attachment[]>("/api/files/knowledge/global"),
+  uploadGlobalKnowledgeFile: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request<Attachment>("/api/files/knowledge/global", {
+      method: "POST",
+      body: fd,
+    });
+  },
+  removeGlobalKnowledgeFile: (fileId: string) =>
+    request<void>(`/api/files/knowledge/global/${fileId}`, { method: "DELETE" }),
 
   // --- Media (Background Removal & Image Generation) ---
   mediaStatus: () => request<MediaStatus>("/api/media/status"),

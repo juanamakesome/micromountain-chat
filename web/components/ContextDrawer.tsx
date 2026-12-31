@@ -37,14 +37,15 @@ export function ContextDrawer({
     setPromptDraft(activeProject?.system_prompt || "");
     setScopeGlobal(!activeProject);
     setFileError(null);
-    if (!activeProject || !open) {
-      setProjectFiles([]);
+    if (!open) {
       return;
     }
     let cancelled = false;
     setLoadingFiles(true);
-    api
-      .listProjectFiles(activeProject.id)
+    const req = activeProject
+      ? api.listProjectFiles(activeProject.id)
+      : api.listGlobalKnowledgeFiles();
+    req
       .then((files) => {
         if (!cancelled) setProjectFiles(files);
       })
@@ -64,11 +65,13 @@ export function ContextDrawer({
   const handleUploadProjectFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file || !activeProject) return;
+    if (!file) return;
     setUploadingFile(true);
     setFileError(null);
     try {
-      const added = await api.uploadProjectFile(activeProject.id, file);
+      const added = activeProject
+        ? await api.uploadProjectFile(activeProject.id, file)
+        : await api.uploadGlobalKnowledgeFile(file);
       setProjectFiles((prev) => [added, ...prev.filter((f) => f.id !== added.id)]);
     } catch (err) {
       setFileError(err instanceof Error ? err.message : "Failed to index file");
@@ -78,10 +81,13 @@ export function ContextDrawer({
   };
 
   const removeProjectFile = async (fileId: string) => {
-    if (!activeProject) return;
     setFileError(null);
     try {
-      await api.removeProjectFile(activeProject.id, fileId);
+      if (activeProject) {
+        await api.removeProjectFile(activeProject.id, fileId);
+      } else {
+        await api.removeGlobalKnowledgeFile(fileId);
+      }
       setProjectFiles((prev) => prev.filter((f) => f.id !== fileId));
     } catch (err) {
       setFileError(err instanceof Error ? err.message : "Failed to remove file");
@@ -185,93 +191,97 @@ export function ContextDrawer({
           </section>
         )}
 
-        {activeProject && (
-          <section className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <BookOpen className="h-3.5 w-3.5 text-alpine" />
-                <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
-                  Project Knowledge ({projectFiles.length})
-                </h3>
-              </div>
-              <input
-                ref={fileInputRef}
-                type="file"
-                onChange={handleUploadProjectFile}
-                className="hidden"
-                accept=".pdf,.docx,.xlsx,.txt,.md,.markdown,.csv,.tsv,.json,.yaml,.yml,.py,.ts,.tsx,.js,.jsx,.go,.rs,.sql,.html,.xml,.log"
-              />
-              <button
-                type="button"
-                disabled={uploadingFile}
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1 rounded bg-alpine px-2.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-room transition hover:brightness-110 disabled:opacity-40"
-              >
-                {uploadingFile ? (
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                ) : (
-                  <Upload className="h-3 w-3" />
-                )}
-                {uploadingFile ? "Indexing..." : "Add File"}
-              </button>
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5">
+              <BookOpen className="h-3.5 w-3.5 text-alpine" />
+              <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">
+                {activeProject ? "Project Knowledge" : "Knowledge Base"} ({projectFiles.length})
+              </h3>
             </div>
-            <p className="font-mono text-[11px] leading-relaxed text-muted">
-              Indexed files are automatically searched across every chat in this project.
+            <input
+              ref={fileInputRef}
+              type="file"
+              onChange={handleUploadProjectFile}
+              className="hidden"
+              accept=".pdf,.docx,.xlsx,.txt,.md,.markdown,.csv,.tsv,.json,.yaml,.yml,.py,.ts,.tsx,.js,.jsx,.go,.rs,.sql,.html,.xml,.log"
+            />
+            <button
+              type="button"
+              disabled={uploadingFile}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1 rounded bg-alpine px-2.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-room transition hover:brightness-110 disabled:opacity-40"
+            >
+              {uploadingFile ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Upload className="h-3 w-3" />
+              )}
+              {uploadingFile ? "Indexing..." : "Add File"}
+            </button>
+          </div>
+          <p className="font-mono text-[11px] leading-relaxed text-muted">
+            {activeProject
+              ? "Indexed files are automatically searched across every chat in this project."
+              : "Indexed files are automatically searched across all your chats (Global RAG)."}
+          </p>
+          {fileError && (
+            <p className="rounded-md border border-danger/40 bg-danger/10 px-2.5 py-1.5 font-mono text-[11px] text-danger">
+              {fileError}
             </p>
-            {fileError && (
-              <p className="rounded-md border border-danger/40 bg-danger/10 px-2.5 py-1.5 font-mono text-[11px] text-danger">
-                {fileError}
-              </p>
-            )}
-            {loadingFiles ? (
-              <p className="font-mono text-xs text-muted">Loading files...</p>
-            ) : projectFiles.length === 0 ? (
-              <p className="font-mono text-xs text-muted">No knowledge files attached yet.</p>
-            ) : (
-              <div className="space-y-1.5">
-                {projectFiles.map((f) => (
-                  <div
-                    key={f.id}
-                    className="flex items-center gap-2 rounded-lg border border-cab-edge bg-lcd/80 px-2.5 py-2"
-                  >
-                    <FileText className="h-3.5 w-3.5 shrink-0 text-alpine" />
-                    <div className="min-w-0 flex-1">
-                      <a
-                        href={`/api/files/${f.id}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="block truncate text-xs font-medium text-ink hover:text-alpine"
-                      >
-                        {f.filename}
-                      </a>
-                      <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[10px] text-muted">
-                        <span>{Math.max(1, Math.round(f.size_bytes / 1024))} KB</span>
-                        {f.index_status === "ready" && (
-                          <span className="rounded border border-alpine/30 bg-alpine/10 px-1 py-0.2 text-alpine">
-                            {f.chunk_count || 0} chunks
-                          </span>
-                        )}
-                        {f.index_status === "failed" && (
-                          <span className="rounded border border-danger/30 bg-danger/10 px-1 py-0.2 text-danger">
-                            index failed
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => removeProjectFile(f.id)}
-                      title="Remove from project knowledge"
-                      className="rounded p-1 text-muted hover:bg-cab-hi hover:text-danger"
+          )}
+          {loadingFiles ? (
+            <p className="font-mono text-xs text-muted">Loading files...</p>
+          ) : projectFiles.length === 0 ? (
+            <p className="font-mono text-xs text-muted">No knowledge files attached yet.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {projectFiles.map((f) => (
+                <div
+                  key={f.id}
+                  className="flex items-center gap-2 rounded-lg border border-cab-edge bg-lcd/80 px-2.5 py-2"
+                >
+                  <FileText className="h-3.5 w-3.5 shrink-0 text-alpine" />
+                  <div className="min-w-0 flex-1">
+                    <a
+                      href={`/api/files/${f.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block truncate text-xs font-medium text-ink hover:text-alpine"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                      {f.filename}
+                    </a>
+                    <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[10px] text-muted">
+                      <span>{Math.max(1, Math.round(f.size_bytes / 1024))} KB</span>
+                      {f.index_status === "ready" && (
+                        <span className="rounded border border-alpine/30 bg-alpine/10 px-1 py-0.2 text-alpine">
+                          {f.chunk_count || 0} chunks
+                        </span>
+                      )}
+                      {f.index_status === "failed" && (
+                        <span className="rounded border border-danger/30 bg-danger/10 px-1 py-0.2 text-danger">
+                          index failed
+                        </span>
+                      )}
+                    </div>
                   </div>
-                ))}
-              </div>
-            )}
-          </section>
-        )}
+                  <button
+                    type="button"
+                    onClick={() => removeProjectFile(f.id)}
+                    title={
+                      activeProject
+                        ? "Remove from project knowledge"
+                        : "Remove from global knowledge base"
+                    }
+                    className="rounded p-1 text-muted hover:bg-cab-hi hover:text-danger"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
 
         <section className="space-y-3">
           <div className="flex items-center justify-between">

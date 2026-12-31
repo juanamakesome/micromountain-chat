@@ -248,6 +248,70 @@ async def list_files(
     return [_row_to_attachment(r) for r in await cursor.fetchall()]
 
 
+@router.get("/knowledge/global", response_model=list[AttachmentOut])
+async def list_global_knowledge_files(
+    user: UserOut = Depends(get_current_user),
+    db: aiosqlite.Connection = Depends(get_db),
+) -> list[AttachmentOut]:
+    cursor = await db.execute(
+        """
+        SELECT * FROM attachments
+        WHERE user_id = ? AND in_global_kb = 1
+        ORDER BY created_at DESC
+        """,
+        (user.id,),
+    )
+    return [_row_to_attachment(r) for r in await cursor.fetchall()]
+
+
+@router.post(
+    "/knowledge/global",
+    response_model=AttachmentOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_global_knowledge_file(
+    file: UploadFile = File(...),
+    user: UserOut = Depends(get_current_user),
+    db: aiosqlite.Connection = Depends(get_db),
+) -> AttachmentOut:
+    att = await store_uploaded_file(db, user=user, file=file, force_index=True)
+    if not att.has_text:
+        await delete_attachment_chunks(db, att.id)
+        await db.execute("DELETE FROM attachments WHERE id = ? AND user_id = ?", (att.id, user.id))
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "Could not extract searchable text from this file. "
+                "Upload a PDF, DOCX, XLSX, Markdown, code, or text file."
+            ),
+        )
+    await db.execute(
+        "UPDATE attachments SET in_global_kb = 1 WHERE id = ? AND user_id = ?",
+        (att.id, user.id),
+    )
+    await db.commit()
+    return att
+
+
+@router.delete("/knowledge/global/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_global_knowledge_file(
+    file_id: str,
+    user: UserOut = Depends(get_current_user),
+    db: aiosqlite.Connection = Depends(get_db),
+) -> None:
+    cursor = await db.execute(
+        "UPDATE attachments SET in_global_kb = 0 WHERE id = ? AND user_id = ? AND in_global_kb = 1",
+        (file_id, user.id),
+    )
+    await db.commit()
+    if cursor.rowcount == 0:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="File not found in global knowledge base",
+        )
+
+
 @router.get("/{file_id}")
 async def download_file(
     file_id: str,

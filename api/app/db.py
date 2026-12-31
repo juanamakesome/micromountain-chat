@@ -138,6 +138,7 @@ CREATE TABLE IF NOT EXISTS attachments (
     chunk_count INTEGER NOT NULL DEFAULT 0,
     content_hash TEXT,
     extracted_chars INTEGER NOT NULL DEFAULT 0,
+    in_global_kb INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_attachments_user ON attachments(user_id, created_at DESC);
@@ -300,6 +301,10 @@ async def _migrate_schema_if_needed(db: aiosqlite.Connection) -> None:
     if att_cols and "extracted_chars" not in att_cols:
         await db.execute(
             "ALTER TABLE attachments ADD COLUMN extracted_chars INTEGER NOT NULL DEFAULT 0"
+        )
+    if att_cols and "in_global_kb" not in att_cols:
+        await db.execute(
+            "ALTER TABLE attachments ADD COLUMN in_global_kb INTEGER NOT NULL DEFAULT 0"
         )
 
     doc_sql_cur = await db.execute(

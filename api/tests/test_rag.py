@@ -149,6 +149,26 @@ async def test_small_vs_large_upload_indexing_and_project_knowledge(
     list_after = await client.get(f"/api/projects/{proj_id}/files")
     assert list_after.json() == []
 
+    # 4. Global Knowledge Base upload, list, and remove
+    gkb_up = await client.post(
+        "/api/files/knowledge/global",
+        files={
+            "file": (
+                "global_faq.md",
+                b"# FAQ\n\nSupport hours are 9am-5pm CST.\n",
+                "text/markdown",
+            )
+        },
+    )
+    assert gkb_up.status_code == 201
+    gkb_att = gkb_up.json()
+    assert gkb_att["index_status"] == "ready"
+    gkb_list = await client.get("/api/files/knowledge/global")
+    assert len(gkb_list.json()) == 1
+    gkb_del = await client.delete(f"/api/files/knowledge/global/{gkb_att['id']}")
+    assert gkb_del.status_code == 204
+    assert (await client.get("/api/files/knowledge/global")).json() == []
+
 
 @pytest.mark.asyncio
 async def test_hybrid_dense_and_rerank_retrieval(

@@ -603,6 +603,17 @@ async def stream_chat(
         for pfrow in await pf_cur.fetchall():
             _add_rag_id(pfrow["attachment_id"])
 
+    if not body.temporary:
+        gkb_cur = await db.execute(
+            """
+            SELECT id FROM attachments
+            WHERE user_id = ? AND in_global_kb = 1 AND index_status = 'ready'
+            """,
+            (user.id,),
+        )
+        for grow in await gkb_cur.fetchall():
+            _add_rag_id(grow["id"])
+
     base_system_prompt = await _build_system_prompt(
         db,
         user.id,
